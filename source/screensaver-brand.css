@@ -1,0 +1,44 @@
+.saver-brand {
+  position: absolute;
+  inset:0;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  z-index:1;
+  --scale:min(1vw,1.6vh);
+  /* Balance the denser text block optically, by 5px left and 4px up at 1600px. */
+  padding-right:calc(.625 * var(--scale));
+  padding-bottom:calc(.5 * var(--scale));
+  gap:calc(1.21 * var(--scale));
+  color:#243338;
+  filter:drop-shadow(0 calc(.08 * var(--scale)) calc(.14 * var(--scale)) #fffbeb90)
+         drop-shadow(0 0 calc(.9 * var(--scale)) #fffaea70);
+  pointer-events:none;
+  white-space:nowrap;
+}
+.saver-brand .mark {
+  flex:none;
+  display:block;
+  width:calc(5.4 * var(--scale));
+  height:calc(5.4 * var(--scale));
+}
+.saver-brand .word-stack {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:calc(1.0625 * var(--scale));
+}
+/* Keep both lines on one centre axis, with a slightly wider caption. */
+.saver-brand .wordmark {
+  display:block;
+  width:calc(21 * var(--scale));
+  height:auto;
+}
+.saver-brand .word-stack > span {
+  font-size:calc(2.28125 * var(--scale));
+  line-height:1;
+}
+@media(prefers-reduced-motion:no-preference){
+  #screensaver:not([hidden]) .saver-brand{animation:brand-in 1.2s both}
+  @keyframes brand-in {0%,25%{opacity:0}100%{opacity:1}}
+}

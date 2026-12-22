@@ -1,0 +1,26 @@
+{
+  "name": "four-wheel-lab",
+  "version": "12.21.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:browser": "node build.mjs && node scripts/browser.mjs",
+    "test:rocks": "node build.mjs && node scripts/rocks.mjs",
+    "test:turn": "node build.mjs && node scripts/turn.mjs",
+    "test:frequency": "node build.mjs && node scripts/shot-frequency.mjs",
+    "test:gamepad": "node build.mjs && node scripts/gamepad.mjs",
+    "test:displays": "node build.mjs && node scripts/displays.mjs",
+    "bench": "node scripts/bench.mjs",
+    "test:endurance": "node scripts/endurance.mjs",
+    "check": "npm test && npm run test:browser"
+  },
+  "dependencies": {
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.11",
+    "playwright": "1.57.0"
+  }
+}

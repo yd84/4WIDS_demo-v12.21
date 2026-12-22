@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f8fa">
+<meta name="description" content="四轮独立驱动底盘的交互仿真。实时观察各轮转角、纵向力、主动悬架与整车能量回收。">
+<meta name="color-scheme" content="only light">
+<link rel="icon" href="data:,">
+<title>四轮独立驱动系统演示</title>
+<style>/* STYLES */</style>
+</head>
+<body>
+<div id="screensaver" data-delay-seconds="300" aria-hidden="true" hidden><div class="saver-brand bilingual"><svg viewBox="0 0 100 100" class="mark" fill="currentColor" aria-label="四轮协同转向">
+  <path d="M18 23L42 42Q50 50 58 42L82 23M18 77L42 58Q50 50 58 58L82 77" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round"/>
+  <rect x="9" y="3" width="18" height="40" rx="6" transform="rotate(-25 18 23)" fill="#8566A8"/>
+  <rect x="73" y="3" width="18" height="40" rx="6" transform="rotate(-16 82 23)"/>
+  <rect x="9" y="57" width="18" height="40" rx="6" transform="rotate(25 18 77)"/>
+  <rect x="73" y="57" width="18" height="40" rx="6" transform="rotate(16 82 77)"/>
+  <rect x="40" y="40" width="20" height="20" rx="5" fill="#146f68"/>
+</svg>
+<div class="word-stack">
+<svg class="wordmark" role="img" viewBox="0 0 488 56" fill="none" stroke="currentColor" stroke-width="8.4" stroke-linejoin="round" stroke-linecap="butt" aria-label="4WIDS">
+  <path d="M46 56V5H40L5 37H61"/>
+  <path transform="translate(37 0)" d="M74 1L91 51H95L114 7H116L135 51H139L156 1"/>
+  <path transform="translate(74 0)" d="M178 1V55"/>
+  <path transform="translate(111 0)" d="M207 5H236C252 5 262 12 262 28S252 51 236 51H207Z"/>
+  <path transform="translate(148 0)" d="M336 5H298Q284 5 284 16.5Q284 27 298 27L320 29Q335 29 335 40Q335 51 320 51H282"/>
+</svg>
+<span>四轮独立驱动演示系统</span>
+</div></div></div>
+<div id="display-area">
+<div id="presentation">
+<header id="title-row">
+  <h1 id="demo-title">四轮独立驱动系统演示</h1>
+  <button id="fullscreen-toggle" type="button" aria-label="进入全屏" aria-keyshortcuts="F" title="进入全屏（F）" hidden>
+    <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path class="expand" d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/>
+      <path class="collapse" d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/>
+    </svg>
+  </button>
+</header>
+<main id="stage" aria-labelledby="demo-title">
+  <aside id="panel" aria-label="实时车辆仪表">
+    <div id="instruments">
+      <div class="metrics">
+        <div><div class="metric-label">车速</div><div class="reading"><output aria-live="off" id="speed">0.0</output><span>km/h</span></div></div>
+        <div><div class="metric-label slope"><svg width="28" height="18" viewBox="0 0 28 18" aria-hidden="true"><path d="M2 9H26" stroke="currentColor" stroke-dasharray="2 2"/><path id="incline" d="M2 9H26" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>纵坡</div><div class="reading"><output aria-live="off" id="grade">0</output><span class="deg">°</span></div></div>
+      </div>
+      <div id="wheel-grid"></div>
+    </div>
+    <section id="power-card" aria-labelledby="power-title">
+      <header>
+        <h2 id="power-title">整车能耗与回收</h2>
+        <div class="pack-reading" data-flow="idle">
+          <span id="pack-status">平衡</span>
+          <span class="pack-watts"><output id="pack-current" aria-label="当前电池端净功率，瓦" aria-live="off">0</output><span>W</span></span>
+        </div>
+      </header>
+      <div id="pack-chart" data-limit="2500" role="img" aria-label="近三十秒的电池端净功率，纵轴固定为正负 2500 W。零线上方为耗电，零线下方为回收。">
+        <canvas id="pack-curve" aria-hidden="true"></canvas>
+        <div id="pack-probe" aria-hidden="true" hidden><span></span></div>
+        <div class="pack-axis" aria-hidden="true">
+          <span id="pack-hi">+2500 W</span><span>0</span><span id="pack-lo">−2500 W</span>
+        </div>
+        <div class="pack-time" aria-hidden="true"><span>−30 s</span><span>−15 s</span><span>现在</span></div>
+      </div>
+    </section>
+    <div id="legend" role="group" aria-label="驾驶指令与实时输入幅度">
+      <button type="button" title="按住前进" aria-keyshortcuts="ArrowUp"><kbd data-key="ArrowUp" aria-hidden="true">↑</kbd>前进</button>
+      <button type="button" title="按住制动，停稳后继续按住可倒车" aria-keyshortcuts="ArrowDown"><kbd data-key="ArrowDown" aria-hidden="true">↓</kbd><span class="pedal-modes"><span>制动</span> / <span>倒车</span></span></button>
+      <span><button type="button" aria-label="向左转" title="按住左转" aria-keyshortcuts="ArrowLeft"><kbd data-key="ArrowLeft" aria-hidden="true">←</kbd></button>
+      <button type="button" aria-label="向右转" title="按住右转" aria-keyshortcuts="ArrowRight"><kbd data-key="ArrowRight" aria-hidden="true">→</kbd></button>转向</span>
+    </div>
+  </aside>
+  <div class="scene">
+    <canvas id="world" tabindex="-1" aria-label="三维驾驶场景，使用方向键驾驶，拖动环绕，滚轮缩放，双击或按 Home 复位视角">此演示需要支持 WebGL 2 的桌面浏览器。</canvas>
+    <button type="button" id="reset-view" aria-label="复位视角" aria-keyshortcuts="Home" title="复位视角（Home 或双击画面）" hidden>
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9a8.25 8.25 0 1 1 .25 7M4 4v5h5"/><circle cx="12" cy="12" r="2.6"/></svg>
+    </button>
+    <div id="coordination" aria-hidden="true"></div>
+    <svg id="passive-deck" aria-hidden="true" style="display:none;opacity:0">
+      <defs>
+        <path id="active-perimeter"/>
+        <path id="passive-perimeter"/>
+      </defs>
+      <use href="#passive-perimeter" class="ghost-fill"/>
+      <path class="deck-gap" fill-rule="evenodd"/>
+      <use href="#active-perimeter" class="pin-halo"/>
+      <use href="#active-perimeter" class="pin-line"/>
+      <g class="passive-line">
+        <use href="#passive-perimeter" class="pin-halo"/>
+        <use href="#passive-perimeter" class="reference-line"/>
+      </g>
+      <g class="pin-marks">
+        <circle r="3.2"/><circle r="3.2"/><circle r="3.2"/><circle r="3.2"/>
+      </g>
+    </svg>
+    <div id="traction-story" hidden>
+      <div class="story-line">
+        <svg viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <g class="story-wheels" stroke="none">
+            <path d="M6 7H22M14 7V21M6 21H22" stroke="#a4b0ba" stroke-width="1.5"/>
+            <rect x="2" y="1.5" width="6.5" height="11" rx="2.5"/><rect x="19.5" y="1.5" width="6.5" height="11" rx="2.5"/>
+            <rect x="2" y="15.5" width="6.5" height="11" rx="2.5"/><rect x="19.5" y="15.5" width="6.5" height="11" rx="2.5"/>
+          </g>
+          <g class="story-chip"><rect x="5" y="5" width="18" height="18" rx="4"/><rect x="10" y="10" width="8" height="8" rx="1.5" fill="currentColor" stroke="none"/>
+            <path d="M9 2V5M14 2V5M19 2V5M9 23V26M14 23V26M19 23V26M2 9H5M2 14H5M2 19H5M23 9H26M23 14H26M23 19H26"/>
+          </g>
+        </svg>
+        <strong role="status" aria-live="polite" aria-atomic="true"></strong>
+      </div>
+      <div class="story-progress" aria-hidden="true"><i></i><i></i><i></i></div>
+    </div>
+    <div id="turn-title" hidden>相同前轮转角下的转弯半径</div>
+    <div id="traction-comparison" class="comparison-labels" role="group" aria-label="松沙路段轨迹对比" hidden style="opacity:0">
+      <svg aria-hidden="true">
+        <g><path/><path/><circle r="3.8"/></g>
+        <g><path/><path/><circle r="3.8"/></g>
+      </svg>
+      <span class="trail-label">独立分配</span>
+      <span class="trail-label" aria-label="等转矩分配，四轮等转矩请求，实际输出受各轮条件限制">等转矩分配</span>
+    </div>
+    <div id="suspension-comparison" class="comparison-labels" role="group" aria-label="悬架姿态对照" hidden style="opacity:0">
+      <svg aria-hidden="true">
+        <g><path/><path/><circle r="4"/></g>
+        <g><path/><path/><circle r="4"/></g>
+      </svg>
+      <span>主动悬架姿态控制</span><span>被动悬架参考</span>
+    </div>
+    <p id="hint" data-mode="ready"><span class="hint-status" role="status" aria-live="polite" aria-atomic="true"><span class="hint-count" hidden></span><span class="hint-message">按 ↑ 开始驾驶</span></span><span id="shot-ring" hidden role="img" data-phase="ready" aria-label="悬架特写就绪"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke-width="2"><circle class="ring-track" cx="12" cy="12" r="10"/><circle class="ring-focus" cx="12" cy="12" r="10" pathLength="100" transform="rotate(-90 12 12)" stroke-dasharray="0 100"/><circle class="ring-cool" cx="12" cy="12" r="10" pathLength="100" transform="rotate(30 12 12)" stroke-dasharray="0 100"/></g><path class="ring-ready" d="M8 12l2.6 2.6 5.4-5.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle class="ring-live" cx="12" cy="12" r="2.3" fill="currentColor"/></svg><span class="ring-seconds" aria-hidden="true"></span></span></p>
+    <div id="error" role="alert" hidden></div>
+  <aside id="detail-panel" aria-labelledby="detail-title">
+    <canvas id="detail-motors" aria-hidden="true"></canvas>
+    <header class="detail-heading">
+      <span class="corner-glyph" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <h2 id="detail-title">角模块<span>（左前为例）</span></h2>
+    </header>
+    <figure class="detail-item">
+      <figcaption>轮毂电机<output aria-live="off" id="detail-rpm" aria-label="左前轮毂电机转速" title="左前轮毂电机每分钟转数，负值表示反转">0.0 rpm</output></figcaption>
+      <div class="detail-view" data-detail="hub" role="img" aria-label="左前轮毂电机实时特写，紫色标记随转子绕固定轴旋转"></div>
+    </figure>
+    <figure class="detail-item">
+      <figcaption>转向电机<output aria-live="off" id="detail-angle" title="左前轮相对车头的实际转角"></output></figcaption>
+      <div class="detail-view" data-detail="steer" role="img" aria-label="左前转向输出端放大特写。紫色指针随转向节偏转，每小格五度，最上方长刻线为零位。"></div>
+    </figure>
+    <figure class="detail-item">
+      <figcaption>悬架电机<small>剖面</small><output aria-live="off" id="detail-stroke" title="相对静态安装长度的变化，正值为伸长，负值为缩短"></output></figcaption>
+      <div class="detail-view" data-detail="suspension" role="img" aria-label="左前悬架执行器剖面。圆形放大镜同步显示固定行程刻度和移动的紫色标记，读数为相对静态安装长度的变化。"></div>
+    </figure>
+  </aside>
+  </div>
+</main>
+<footer id="copyright" lang="zh-CN">© 东南大学电动载运工程系2026 · 南京</footer>
+</div>
+</div>
+<div id="fullscreen-message" role="status" hidden></div>
+<noscript>请启用 JavaScript 以运行四轮独立驱动交互演示。</noscript>
+<script>/* BUNDLE */</script>
+</body>
+</html>

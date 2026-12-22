@@ -1,0 +1,244 @@
+/* Keep the plan and the usable chart width unchanged inside the floating panel. */
+#panel {
+  --primary: #17212b;
+  --muted: #506070;
+  --rule: #d9e1e7;
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  padding-inline: 22px;
+  color: var(--primary);
+}
+#instruments { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.metrics {
+  flex: 0 0 120px;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) max-content;
+  column-gap: 10px;
+  align-items: end;
+  align-content: center;
+}
+.metric-label { color: var(--muted); font-size: 15px; line-height: 20px; font-weight: 540; }
+.reading { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; white-space: nowrap; }
+#speed { color: #121920; font-size: 70px; font-weight: 560; line-height: .97; letter-spacing: -.058em; }
+.reading span { font-size: 15px; font-weight: 500; color: var(--muted); }
+.metrics > div + div { min-width: 78px; padding-bottom: 3px; text-align: right; }
+.slope { display: flex; align-items: center; justify-content: flex-end; gap: 5px; font-size: 14px; }
+.slope svg { color: #6a7f91; }
+.slope + .reading { justify-content: flex-end; gap: 1px; margin-top: 4px; }
+#grade { font-size: 32px; line-height: 1; font-weight: 540; letter-spacing: -.035em; color: #32414e; }
+.reading .deg { font-size: 21px; font-weight: 490; align-self: flex-start; line-height: 1; }
+
+/* The four wheel pivots use the original track and wheelbase. Only the
+   projected components change size within the 426px-high plan. */
+#wheel-grid {
+  --mount-x:calc(100% - var(--half-track));
+  --centre-offset:7px;
+  --divider-shift:6px;
+  --tint-inset:4px;
+  flex:1; min-height:0; position:relative; isolation:isolate;
+  margin:0 -11px 8px; border-radius:14px; overflow:clip;
+  display:grid; grid-template:repeat(2,minmax(0,1fr)) / repeat(2,minmax(0,1fr));
+  background:radial-gradient(ellipse at center,#dce3eb,#f5f7fa);
+}
+.plan,.plan-body,.plan-wheel { position:absolute; pointer-events:none; }
+.plan { inset:0; z-index:1; }
+.plan-body {
+  width:var(--model-size); height:var(--model-size);
+  left:50%; top:calc(50% + var(--centre-offset)); transform:translate(-50%,-50%);
+  filter:drop-shadow(0 3px 3px #20374724);
+}
+.wheel {
+  --cx:var(--mount-x); --cy:calc(100% + var(--centre-offset) - var(--axle));
+  min-width:0; min-height:0; position:relative; padding:7px 13px;
+  display:flex; flex-direction:column; gap:2px;
+}
+.wheel:nth-child(n+3) { --cy:calc(var(--centre-offset) + var(--axle)); justify-content:flex-end; padding-bottom:10px; }
+.wheel:nth-child(even) { --cx:var(--half-track); }
+.plan-wheel {
+  width:var(--rotor-size);height:var(--rotor-size);
+  top:calc(var(--cy) - var(--rotor-size)/2);left:calc(var(--cx) - var(--rotor-size)/2);
+  z-index:0; transform-origin:center;
+}
+.dial {
+  display:block; contain:size; width:134px; height:124px; z-index:3;
+  position:absolute; top:calc(var(--cy) - 66px); left:calc(var(--cx) - 67px);
+}
+/* The four quadrants share a vehicle. Break the dividers at the projected
+   nose, battery and rear mounts so the frame stays visually continuous. */
+#wheel-grid::before, #wheel-grid::after {
+  content:""; position:absolute; z-index:-1; pointer-events:none;
+  --line:#bcc9d5;
+}
+#wheel-grid::before {
+  inset:12px auto 12px calc(50% - .7px); width:1.4px;
+  background:linear-gradient(to bottom,var(--line) 0 31%,transparent 31% 74%,var(--line) 74%);
+}
+#wheel-grid::after {
+  inset:calc(50% - var(--divider-shift) - .7px) 12px auto; height:1.4px;
+  background:linear-gradient(to right,var(--line) 0 33%,transparent 33% 67%,var(--line) 67%);
+}
+/* Inset each highlight from the visible dividers. This leaves a neutral
+   gutter between adjacent recipients without moving the wheels or readouts. */
+.wheel[data-emphasis] { --cue:#009c80; --tint:.17; }
+.wheel[data-emphasis=limit] { --cue:#ed8616; --tint:.22; }
+.wheel[data-emphasis]::after {
+  content:""; position:absolute; z-index:-2; border-radius:10px;
+  inset:var(--tint-inset); bottom:calc(var(--tint-inset) + var(--divider-shift));
+  background:var(--cue); opacity:calc(var(--tint) * var(--strength,0)); pointer-events:none;
+}
+.wheel[data-emphasis]:nth-child(n+3)::after {
+  top:calc(var(--tint-inset) - var(--divider-shift)); bottom:var(--tint-inset);
+}
+.wheel[data-emphasis]::before {
+  content:""; position:absolute; z-index:2;
+  left:calc(var(--cx) - var(--cue-radius)); top:calc(var(--cy) - var(--cue-radius));
+  width:calc(2 * var(--cue-radius)); height:calc(2 * var(--cue-radius));
+  border-radius:50%; opacity:var(--strength,0); pointer-events:none;
+  box-shadow:inset 0 0 0 2px var(--cue),inset 0 0 18px color-mix(in srgb,var(--cue) 28%,transparent);
+}
+.wheel-heading { display:flex; align-items:center; justify-content:space-between; gap:3px; height:21px; }
+.wheel-label { font-size:16px; line-height:20px; font-weight:625; white-space:nowrap; }
+.wheel:first-child .wheel-label { color:#794fa7; }
+.limit { font-size:12.4px; color:#546677; letter-spacing:-.015em; line-height:18px; font-weight:470; white-space:nowrap; }
+.limit[data-status="no-solution"] { color:#87391d; }
+/* Mirror each two-line readout beside the outer edge of its wheel. */
+.wheel-readouts { display:flex; align-items:baseline; justify-content:space-between; gap:3px; }
+.steer-label { color:#566879; font-size:13px; font-weight:495; line-height:16px; }
+.wheel-readouts output { font-size:24px; line-height:27px; font-weight:590; letter-spacing:-.028em; white-space:nowrap; }
+.angle-unit, .steer-side { font:inherit; }
+.load {
+  --rail-offset:16px;
+  /* Clear the larger front wheel cue without moving either force bar. */
+  --cue-growth:calc(var(--cue-radius) - 33px);
+  position:absolute; z-index:4; left:12px; top:calc(154px + var(--cue-growth)); width:79px;
+  display:flex; flex-direction:column; align-items:flex-start; gap:1px;
+  padding-left:var(--rail-offset);
+  white-space:nowrap; color:var(--force-color);
+}
+.wheel:nth-child(even) .load {
+  left:auto; right:12px; padding:0 var(--rail-offset) 0 0; align-items:flex-end;
+}
+.force-label { font-size:13px; line-height:16px; font-weight:540; }
+.load .force { font-size:22px; line-height:26px; color:inherit; }
+.force .readout-unit { color:#546677; font-size:13px; font-weight:520; letter-spacing:0; }
+.rail {
+  position:absolute; left:0; bottom:var(--cue-growth);
+  width:10px; height:102px; border-radius:5px; background:#d4dee7; overflow:hidden;
+}
+.wheel:nth-child(even) .rail { left:auto; right:0; }
+/* Leave the rear steering markers clear as they sweep under the numbers. */
+.wheel:nth-child(n+3) .load { top:calc(7px - var(--divider-shift)); gap:0; }
+.wheel:nth-child(n+3) .force { font-size:20px; line-height:20px; }
+.wheel:nth-child(n+3) .rail { top:10px; bottom:auto; }
+.rail i {
+  position:absolute; inset:0; background:currentColor; border-radius:inherit;
+  transform-origin:bottom; transform:scaleY(var(--fill,0));
+}
+
+#power-card {
+  --pack-out: #b85910;
+  --pack-in: #007759;
+  flex: 0 0 226px;
+  min-height: 0;
+  padding: 11px 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+#power-card header, .pack-reading, .pack-watts { display: flex; align-items: baseline; white-space: nowrap; }
+#power-card header { justify-content: space-between; gap: 6px; }
+#power-title { margin: 0; font-size: 16px; line-height: 24px; font-weight: 590; }
+.pack-reading { gap: 6px; }
+#pack-status { color: var(--muted); font-size: 13px; line-height: 18px; }
+.pack-watts { gap: 3px; font-size: 13px; font-weight: 480; color: var(--muted); }
+#pack-current { color: #374958; font-weight: 600; font-size: 21px; line-height: 24px; letter-spacing: -.035em; }
+.pack-reading[data-flow=draw] #pack-current { color: var(--pack-out); }
+.pack-reading[data-flow=regen] #pack-current { color: var(--pack-in); }
+#pack-chart {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  color: #556676;
+  font-size: 12.5px;
+  line-height: 16px;
+  font-weight: 470;
+  white-space: nowrap;
+}
+#pack-curve { position: absolute; inset: 0; width: 100%; height: 100%; }
+#pack-chart { user-select: none; }
+#pack-chart.inspecting { cursor: crosshair; }
+#pack-probe {
+  position: absolute; top: 12px; bottom: 28px; width: 1px;
+  background: #50647980; pointer-events: none;
+}
+#pack-probe::before {
+  content: ""; position: absolute; left: 50%; top: var(--value-y);
+  width: 7px; height: 7px; border: 1.5px solid white; border-radius: 50%;
+  transform: translate(-50%, -50%); background: var(--sample-ink);
+  box-shadow: 0 0 0 1px #22354923;
+}
+#pack-probe span {
+  position: absolute; left: 10px; top: 16px;
+  background: #253642f5; box-shadow: 0 2px 6px #23384824;
+  color: white; font-size: 13px; font-weight: 500; line-height: 20px;
+  padding: 3px 8px; border-radius: 6px;
+}
+#pack-probe.right span { left: auto; right: 10px; }
+#pack-probe.above span { top: auto; bottom: 16px; }
+.pack-axis, .pack-time { position: absolute; display: flex; justify-content: space-between; }
+.pack-axis { inset: 4px auto 20px 0; width: 55px; flex-direction: column; align-items: center; }
+.pack-time { inset: auto 5px 0 60px; }
+.pack-time span:nth-child(2) { position: absolute; left: 50%; transform:translateX(-50%); }
+#legend {
+  flex: 0 0 var(--panel-footer-height);
+  display: flex; align-items: center; justify-content: center;
+  gap: 10px;
+  border-top: 1px solid var(--rule);
+  color: #415162; font-size: 14px; font-weight: 490;
+}
+#legend > span, #legend button {
+  display: flex; align-items: center;
+  gap: 5px; white-space: nowrap;
+}
+#legend > span { gap: 2px; }
+#legend button {
+  appearance: none;
+  padding: 7px 3px;
+  font: inherit; color: inherit;
+  border: 0; background: transparent;
+  border-radius: 7px; cursor: pointer;
+  touch-action: none; user-select: none;
+}
+#legend > span button { padding-inline: 1px; }
+#legend > span button:last-of-type { margin-right: 2px; }
+kbd {
+  --level: 0;
+  --ink: #176ac4;
+  --empty: calc((1 - var(--level)) * 100%);
+  position: relative; overflow: hidden;
+  display: inline-grid; place-items: center;
+  width: 26px; height: 27px;
+  border-radius: 6px; border: 1px solid #c7d1db;
+  background: #fff; color: #2e3a47;
+  box-shadow: 0 1px 2px #1724320c;
+  font: 500 18px/1 system-ui, sans-serif;
+}
+/* Both layers use the same glyph and alignment, keeping the arrow legible
+   as the edge passes through it. No easing or lag on the actual command. */
+kbd::after {
+  content: attr(data-glyph);
+  position: absolute; inset: 0;
+  display: grid; place-items: center; pointer-events: none;
+  background: var(--ink); color: #fff;
+  clip-path: inset(var(--empty) 0 0 0);
+}
+kbd[data-key="ArrowDown"]::after { clip-path: inset(0 0 var(--empty) 0); }
+kbd[data-key="ArrowLeft"]::after { clip-path: inset(0 0 0 var(--empty)); }
+kbd[data-key="ArrowRight"]::after { clip-path: inset(0 var(--empty) 0 0); }
+@media (hover:hover) { #legend button:hover kbd:not(.engaged) { border-color: #7f99b5; background: #eff5fc; } }
+#legend button kbd.on { transform: translateY(1px); }
+#legend kbd.engaged { color: var(--ink); border-color: var(--ink); }
+#legend [data-action="brake"] kbd { --ink: #b74b23; }
+#legend [data-action="brake"] .pedal-modes span:first-child { color: #a53f19; }
+#legend [data-action="reverse"] .pedal-modes span:last-child { color: #155fae; }
