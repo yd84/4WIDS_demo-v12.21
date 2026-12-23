@@ -81,7 +81,7 @@ try{
   await freeze('manual');
   assert.equal((await page.evaluate(()=>window.pulses.at(-1)))[1],0);
   await init();
-  for(const [y,interval,level] of [[-.515,345.099,.675],[1,220,1],[-.2725,482.192,.5125],[.7575,268.703,.8375]]){
+  for(const [y,interval,level,pulseMs] of [[-.515,345.099,.675,120],[1,220,1,200],[-.2725,482.192,.5125,120],[.7575,268.703,.8375,120],[-.903,237.197,.935,168]]){
     await step(-1,20,y);
     const n=await page.evaluate(()=>window.pulses.length);
     await step(-1,interval-1,y);
@@ -89,7 +89,7 @@ try{
     await step(-1,1,y);
     assert.equal(await page.evaluate(()=>window.pulses.length),n+1);
     const [duration,magnitude]=await page.evaluate(()=>window.pulses.at(-1).slice(1));
-    assert.equal(duration,120);
+    assert.equal(duration,pulseMs);
     assert.ok(Math.abs(magnitude-level)<1e-9);
     await step();
   }

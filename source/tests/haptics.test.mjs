@@ -37,11 +37,13 @@ test('calibrated left Y sets the strength of both motors in either direction',()
   assert.equal(log.at(-1),null);
 });
 
-test('120 ms pulses get stronger and more frequent over the entire effective range',()=>{
+test('pulses get stronger and more frequent, extending only in the final quarter of travel',()=>{
   for(const travel of [.00001,...Array.from({length:100},(_,i)=>(i+1)/100),1.05]){
     const u=Math.min(travel,1);
     // Interpolate between 1 pulse per 800 ms and 1 per 220 ms.
     const period=1/((1-u)/800+u/220),level=.35+.65*u;
+    const duration=u<=.75?120:Math.round(200-320*(1-u));
+    assert.ok(period-duration>=20-1e-6);
     for(const dir of [1,-1]){
       const events=[],h=createHaptics();
       const pad={index:3,vibrationActuator:{playEffect:(effect,p)=>events.push(p)}};
@@ -50,7 +52,7 @@ test('120 ms pulses get stronger and more frequent over the entire effective ran
       assert.equal(events.length,1);
       h.update(s,period);
       assert.equal(events.length,2);
-      for(const e of events)assert.deepEqual(e,{startDelay:0,duration:120,strongMagnitude:level,weakMagnitude:level});
+      for(const e of events)assert.deepEqual(e,{startDelay:0,duration,strongMagnitude:level,weakMagnitude:level});
     }
   }
 });
@@ -81,11 +83,24 @@ test('constant travel stays constant while speed and terrain change at 30, 60 an
       assert.equal(e.weakMagnitude,e.strongMagnitude);
       if(i){
         const gap=e.time-events[i-1].time;
-        assert.equal(e.duration,120);
+        assert.equal(e.duration,200);
         assert.ok(gap>=220-1e-6&&gap<220+1000/rate+1e-6);
       }
     }
   }
+});
+
+test('longer pulses preserve onset timing on single-channel pads and stop on release',()=>{
+  const h=createHaptics(),log=[];
+  const pad={index:3,hapticActuators:[{pulse:(m,d)=>log.push([m,d])}]};
+  h.update(input(pad,1),0);
+  h.update(input(pad,1),219.99);
+  assert.deepEqual(log,[[1,200]]);
+  h.update(input(pad,1),220);
+  h.update(input(pad,.9),457.2);
+  assert.deepEqual(log,[[1,200],[1,200],[.935,168]]);
+  h.update(input(pad,0),470);
+  assert.deepEqual(log.at(-1),[0,0]);
 });
 
 test('changing travel refreshes early, neutral stops immediately even when steering',()=>{

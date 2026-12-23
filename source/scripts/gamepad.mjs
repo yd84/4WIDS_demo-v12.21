@@ -261,7 +261,7 @@ try {
     const events=await log();
     assert.equal(events.length,1);
     assert.equal(events[0].type,'dual-rumble');
-    assert.ok(events[0].duration===120);
+    assert.equal(events[0].duration,200);
     assert.equal(events[0].strongMagnitude,1);
   };
   // The same thresholds govern takeover, arrows, rumble and calibration.
@@ -306,6 +306,7 @@ try {
   for(const [i,e] of effects.entries()){
     assert.equal(e.strongMagnitude,e.weakMagnitude);
     assert.equal(e.strongMagnitude,1);
+    assert.equal(e.duration,200);
     if(i)assert.ok(e.at-effects[i-1].at===250);
   }
   // Neutral immediately cancels at speed, including with a held steering axis.
@@ -324,6 +325,7 @@ try {
     const last=(await log()).at(-1);
     assert.equal(last.type,'dual-rumble');
     assert.ok(Math.abs(last.strongMagnitude-(.35+.65*level))<1e-9);
+    assert.equal(last.duration,level===1?200:120);
     assert.equal(last.strongMagnitude,last.weakMagnitude);
   }
   await connect();

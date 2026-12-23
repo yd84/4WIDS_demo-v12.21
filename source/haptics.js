@@ -1,6 +1,7 @@
-// Linear pulse rate (pulses per second) and strength, fixed pulse length.
-const DURATION_MS=120, BASE_LEVEL=.35;
-const MIN_RATE=1000/(DURATION_MS+680), MAX_RATE=1000/(DURATION_MS+100);
+// Keep the 800–220 ms onset intervals. Extend the pulse at high travel
+// without increasing the motor commands beyond their normalized maximum.
+const BASE_MS=120, FULL_MS=200, EXTEND_FROM=.75, BASE_LEVEL=.35;
+const MIN_RATE=1000/(BASE_MS+680), MAX_RATE=1000/(FULL_MS+20);
 
 function actuator(pad){
   try{
@@ -46,6 +47,8 @@ export function createHaptics(){
     const rate=MIN_RATE+(MAX_RATE-MIN_RATE)*u;
     if(now-lastSent<1000/rate-1e-6)return;
     const level=BASE_LEVEL+(1-BASE_LEVEL)*u;
+    const extension=Math.max(0,(u-EXTEND_FROM)/(1-EXTEND_FROM));
+    const duration=Math.round(BASE_MS+(FULL_MS-BASE_MS)*extension);
     lastSent=now;
     const token=++generation;
     playing=true;
@@ -56,8 +59,8 @@ export function createHaptics(){
     }
     try{
       const result=motor.playEffect&&(!motor.effects?.length||motor.effects.includes('dual-rumble'))
-        ?motor.playEffect('dual-rumble',{startDelay:0,duration:DURATION_MS,strongMagnitude:level,weakMagnitude:level})
-        :motor.pulse(level,DURATION_MS);
+        ?motor.playEffect('dual-rumble',{startDelay:0,duration,strongMagnitude:level,weakMagnitude:level})
+        :motor.pulse(level,duration);
       Promise.resolve(result).then(ok=>{if(ok===false)failed();},failed);
     }catch{failed();}
   }
