@@ -11,6 +11,16 @@ try {
   page.on('pageerror',error=>errors.push(String(error)));
   await page.addInitScript(()=>{
     let t=0,queue=[];
+    window.__THREE_DEVTOOLS__=new EventTarget();
+    window.__THREE_DEVTOOLS__.addEventListener('observe',e=>{
+      if(e.detail.isScene)e.detail.onAfterRender=(_,scene,camera)=>{
+        if(!camera.isPerspectiveCamera)return;
+        const frame=scene.getObjectByName('簧载平台');
+        if(!frame)return;
+        const centre=frame.position.clone().setFromMatrixPosition(frame.matrixWorld).project(camera);
+        window.chassis={u:(1+centre.x)*.5,v:(1-centre.y)*.5,scale:camera.projectionMatrix.elements[0]};
+      };
+    });
     Object.defineProperty(performance,'now',{value:()=>t});
     window.requestAnimationFrame=cb=>queue.push(cb);
     const pad=window.fakePad={id:'8BitDo SN30 Pro USB',index:1,mapping:'standard',connected:true,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({value:0}))};
@@ -239,6 +249,25 @@ try {
     return {x:r.x,y:r.y,w:r.width,h:r.height,opacity:+style.opacity,visible:style.visibility==='visible',inert:el.inert};
   }));
   const settle=()=>page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished.catch(()=>{}))).then(()=>true));
+  // Compare the actual projected chassis, not just the camera's target,
+  // with the inner edges of whichever glass panels remain on screen.
+  async function checkFraming(){
+    const m=await page.evaluate(()=>{
+      window.advance({ms:20});
+      const bounds=s=>document.querySelector(s).getBoundingClientRect();
+      const map=bounds('#world');
+      const left=Math.max(map.left,bounds('#panel').right);
+      const right=Math.min(map.right,bounds('#detail-panel').left);
+      const centre=(left+right)/2;
+      const labels=['#drive-overlay','#hint','#turn-title','#traction-story'].map(bounds).filter(r=>r.width);
+      return {error:Math.abs(map.left+window.chassis.u*map.width-centre),
+        overlay:Math.max(...labels.map(r=>Math.abs((r.left+r.right)/2-centre))),
+        ...window.chassis};
+    });
+    assert.ok(m.error<.1&&m.overlay<.1,JSON.stringify(m));
+    return m;
+  }
+  const initial=await checkFraming();
   const original=await view();
   for(const [button,index,sign] of [[9,1,1],[8,0,-1]]){
     await hold(button);
@@ -250,6 +279,7 @@ try {
       return current.mode;
     });
     assert.equal(mode,'ready');
+    const during=await checkFraming();
     const mid=await view();
     assert.ok(mid[index].opacity>0&&mid[index].opacity<1);
     assert.ok(sign*(mid[index].x-original[index].x)>0);
@@ -258,6 +288,9 @@ try {
     assert.deepEqual(mid.slice(2),original.slice(2));
     await page.evaluate(()=>document.getAnimations().forEach(a=>{if(a instanceof CSSTransition)a.play();}));
     await advance({frames:12});await settle();
+    const after=await checkFraming();
+    assert.ok(sign*(during.u-initial.u)>0&&sign*(after.u-during.u)>0);
+    assert.ok(Math.abs(initial.scale-after.scale)<1e-8&&Math.abs(initial.v-after.v)<1e-6);
     const hidden=await view();
     assert.equal(hidden[index].visible,false);
     assert.equal(hidden[index].opacity,0);
@@ -267,6 +300,7 @@ try {
     await hold(button,false);await advance();
     await hold(button);await advance();await hold(button,false);await advance();
     await settle();
+    await checkFraming();
     assert.deepEqual(await view(),original);
   }
   // Both toggles work during automatic driving and wake the display without driving.
@@ -277,6 +311,7 @@ try {
   assert.equal(shown.mode,'auto');assert.ok(!shown.frost);
   await hold(8,false);await hold(9,false);await advance();await settle();
   assert.ok((await view()).slice(0,2).every(el=>!el.visible));
+  assert.ok(Math.abs((await checkFraming()).u-.5)<1e-5);
   assert.deepEqual(await log(),[]);
   // Buttons work together with manual control, without changing force or steering.
   await hold(8);await hold(9);
@@ -289,7 +324,8 @@ try {
   await hold(8);await hold(9);
   await advance({ly:-1,frames:50});
   assert.ok((await view()).slice(0,2).every(el=>!el.visible));
+  assert.ok(Math.abs((await checkFraming()).u-.5)<1e-5);
   assert.deepEqual(await log(),[]);
   assert.deepEqual(errors,[]);
-  console.log('Gamepad simulation passed: dual-stick XInput, inactive axes, legacy buttons, raw calibration, reload/reset, drift, takeover, disconnect, reverse, keyboard, bridge priority, independent SELECT/START transitions, half-gain left-stick rumble at rest and in motion, immediate neutral cancellation.');
+  console.log('Gamepad simulation passed: dual-stick XInput, inactive axes, legacy buttons, raw calibration, reload/reset, drift, takeover, disconnect, reverse, keyboard, bridge priority, independent SELECT/START transitions with projected chassis centring, half-gain left-stick rumble at rest and in motion, immediate neutral cancellation.');
 } finally { await browser.close(); }

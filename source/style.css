@@ -161,13 +161,18 @@ body { --glass-filter: blur(clamp(6px, min(1.21875vw, 1.95vh), 62px)) saturate(1
   position:absolute; inset:0; pointer-events:none; width:100%; height:100%;
   fill:none; stroke:rgba(255,255,255,.4); stroke-width:2px; z-index:3;
 }
-/* Only the map extends under the rail. Driving controls, vector overlays
-   and comparison captions keep the original scene as their coordinate space. */
+/* The full map stays under the panels. The overlay tracks their inner edges. */
 #world {
   position:absolute; inset:0 0 0 auto; width:calc(100% + var(--panel-width)); height:100%;
   display:block; cursor:grab; touch-action:none; outline:none;
 }
 #world.dragging { cursor: grabbing; }
+#drive-overlay {
+  position: absolute; inset-block: 0; left: 0;
+  width: calc(100% - var(--detail-width) - var(--float-inset));
+  pointer-events: none;
+}
+#drive-overlay #reset-view { pointer-events: auto; }
 #coordination {
   position: absolute;
   inset: 0;
@@ -212,8 +217,8 @@ body { --glass-filter: blur(clamp(6px, min(1.21875vw, 1.95vh), 62px)) saturate(1
   grid-template-rows: 48px 182px 182px 195px;
   color: #414c57;
 }
-/* Move the clipped glass and its external shadow together. The stage grid
-   and the camera's reference rectangle stay fixed throughout the transition. */
+/* Move the clipped glass and its external shadow together. The map canvas
+   stays fixed as the camera follows the remaining clear span. */
 #panel, #detail-panel, #stage::before, .scene::after {
   transition: transform .40s cubic-bezier(.33,0,.20,1), opacity .40s ease-in-out, visibility .40s linear;
 }
@@ -324,7 +329,7 @@ button:focus-visible { outline: 3px solid #3a82c7; outline-offset: 2px; }
 .comparison-labels span:last-child::before { border-top:2.5px dashed currentColor; }
 #turn-title {
   pointer-events:none; user-select:none;
-  position:absolute; top:32px; left:var(--drive-center); transform:translateX(-50%);
+  position:absolute; top:32px; left:50%; transform:translateX(-50%);
   font-size:20px; font-weight:600; letter-spacing:.4px; color:#26363c;
   background:rgba(251,253,254,.91); padding:10px 20px; border-radius:24px;
   box-shadow:0 2px 8px rgba(23,26,32,.08);
@@ -335,7 +340,7 @@ button:focus-visible { outline: 3px solid #3a82c7; outline-offset: 2px; }
 #suspension-comparison span:last-child { width:140px; }
 #hint {
   position: absolute;
-  left: var(--drive-center, 41%);
+  left: 50%;
   /* Align the status center with the middle of the footer's 1px divider. */
   top: calc(100% - var(--hint-baseline) + .5px);
   transform: translate(-50%, -50%);
@@ -400,7 +405,7 @@ button:focus-visible { outline: 3px solid #3a82c7; outline-offset: 2px; }
 
 /* One temporary caption replaces the comparison key, above the takeover hint. */
 #traction-story {
-  position: absolute; left: var(--drive-center,41%); transform: translateX(-50%);
+  position: absolute; left: 50%; transform: translateX(-50%);
   bottom: calc(var(--hint-baseline) + 31px); width: 302px; height: 68px;
   padding: 11px 22px 12px; pointer-events: none; user-select: none;
   background: rgba(252,253,254,.97); border: 1px solid #2537431e; border-radius: 14px;

@@ -121,10 +121,12 @@ function boot() {
   const detailRects={};
   const card=document.getElementById('detail-panel');
   const dashboard=document.getElementById('panel');
+  const overlay=document.getElementById('drive-overlay');
+  let followPanels=false;
   function togglePanel(panel,hiddenClass){
     const hidden=stage.classList.toggle(hiddenClass);
     panel.toggleAttribute('inert',hidden);
-    redraw=true;
+    followPanels=true;
   }
 
   const traction=createTractionReference(), trails=createTractionTrails(scene);
@@ -148,7 +150,7 @@ function boot() {
   const reduce=matchMedia('(prefers-reduced-motion:reduce)');
   const orbit=createOrbit(canvas,document.getElementById('reset-view'),canDrive,()=>stageScale,reduce);
   // Test the patch centre and its interior against the most recently drawn
-  // camera, excluding the strip under the detail panel. Only on route extension.
+  // camera within the last rendered clear span. Only on route extension.
   const projected=new THREE.Vector3();
   const encounters=new SandEncounters(sand,p=>{
     const c=Math.cos(p.heading),s=Math.sin(p.heading);
@@ -157,7 +159,8 @@ function boot() {
       const Y=p.Y+u*p.halfLength*s+v*p.halfWidth*c;
       projected.set(X-originX,groundHeight(X,Y),originY-Y).project(camera);
       if(Math.abs(projected.z)<1&&Math.abs(projected.y)<1&&
-         projected.x>2*leftStrip/canvasW-1&&projected.x<2*(leftStrip+viewportW)/canvasW-1)return true;
+         projected.x> -2*camera.view.offsetX/canvasW-1&&
+         projected.x<2*(camera.view.fullWidth-camera.view.offsetX)/canvasW-1)return true;
     }
     return false;
   });
@@ -203,6 +206,30 @@ function boot() {
   let viewportW=0,viewportH=0,canvasW=0,leftStrip=0,anchorY=0;
   let displayDpr=0,gaugeDensity=1;
   let lastOffset=NaN,lastZoom=NaN,lift=0;
+  let sceneLeft=0,detailWidth=0;
+  function syncFraming(){
+    // Read actual animated edges only on resize or during a panel transition.
+    // This follows CSS easing, reversals and reduced motion with one clock.
+    const map=canvas.getBoundingClientRect();
+    if(!map.width)return;
+    const scale=canvasW/map.width;
+    const leftGoal=dashboard.hasAttribute('inert')?0:sceneLeft;
+    const rightGoal=card.hasAttribute('inert')?0:detailWidth;
+    const edge=(distance,max,goal)=>{
+      const width=clamp(distance*scale,0,max);
+      return Math.abs(width-goal)<.05?goal:width;
+    };
+    leftStrip=edge(dashboard.getBoundingClientRect().right-map.left,sceneLeft,leftGoal);
+    const rightStrip=edge(map.right-card.getBoundingClientRect().left,detailWidth,rightGoal);
+    followPanels=leftStrip!==leftGoal||rightStrip!==rightGoal;
+    viewportW=Math.max(1,canvasW-leftStrip-rightStrip);
+    // The canvas is stage-wide. The HTML and SVG overlays start at the
+    // visible left edge, matching view.offsetX used by both label renderers.
+    overlay.style.left=(leftStrip-sceneLeft)+'px';
+    overlay.style.width=viewportW+'px';
+    comparison.resize(viewportW,viewportH);
+    lastOffset=NaN;
+  }
   function project(elevation=orbit.view.elevation) {
     const {distance}=orbit.view;
     const d=distance*distanceScale;
@@ -220,8 +247,8 @@ function boot() {
     const density=stageScale*displayDpr;
     gaugeDensity=Math.min(compact?1.5:3,Math.max(density*1.2,1.2));
     canvasW=canvas.clientWidth;
-    leftStrip=canvasW-driveArea.clientWidth;
-    comparison.resize(driveArea.clientWidth,h);
+    sceneLeft=canvasW-driveArea.clientWidth;
+    detailWidth=driveArea.clientWidth-card.offsetLeft;
     // Prevent exceptionally wide, high-DPI screens from requesting a huge
     // multisample buffer; the DOM and gauge labels keep their native clarity.
     const glLimit=Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),gl.getParameter(gl.MAX_TEXTURE_SIZE));
@@ -236,14 +263,10 @@ function boot() {
       detailRects[slot.dataset.detail]={x:(r.left-surface.left)*sx,y:(surface.bottom-r.bottom)*sy,
         width:r.width*sx,height:r.height*sy};
     }
-    // Extend the map behind the card, preserving the original optical centre
-    // in the usable driving area, even when the viewer zooms or orbits.
-    viewportW=Math.max(1,card.offsetLeft);
-    driveArea.style.setProperty('--drive-center',viewportW/2+'px');
     viewportH=h;
     anchorY=h*.54;
-    camera.aspect=viewportW/h;
-    lastOffset=NaN;project();
+    syncFraming();
+    project();
     drawGauges.resize(gaugeDensity);packChart.resize(gaugeDensity);redraw=true;
   }
   function clear() {
@@ -286,7 +309,7 @@ function boot() {
     resume(){paused=false;clear();}
   });
   const dustWheels=Array.from({length:4},()=>({}));
-  const nextTarget=new THREE.Vector3();
+  const nextTarget=new THREE.Vector3(),viewTarget=new THREE.Vector3();
   let firstStandstill=true,lastPaint=-Infinity,lastHUD=-Infinity,nextPaint=0;
   const screen=document.getElementById('screensaver');
   let lastGlass=false,simPaint=0;
@@ -296,8 +319,8 @@ function boot() {
     if((window.devicePixelRatio||1)!==displayDpr)fit();
     if(inspecting)padPanel.show(time);
     const live=canDrive();
-    if(!live && !redraw)return;
-    const mustRender=redraw;
+    if(!live && !redraw && !followPanels)return;
+    let mustRender=redraw;
     redraw=false;
     const dt=prevTime===null ? 0 : Math.min(.125,Math.max(0,(time-prevTime)/1000));
     prevTime=time;
@@ -321,6 +344,11 @@ function boot() {
         if(pad)cruise.activity(time);
       }
       cruise.update(time,controls.held||!!pad);
+    }
+    // Even a parked car needs each intermediate view and the final frame.
+    if(followPanels){
+      syncFraming();
+      mustRender=true;
     }
     const observeSuspension=cruise.active&&live&&!reduce.matches;
     if(reduce.matches)shot.reset(time/1000);
@@ -473,8 +501,15 @@ function boot() {
     const d=distance*distanceScale;
     const pitch=elevation+turn.focus*Math.max(0,rad(64)-elevation);
     const hor=d*Math.cos(pitch);
-    camera.position.set(cameraTarget.x+Math.sin(azimuth)*hor,cameraTarget.y+Math.sin(pitch)*d,cameraTarget.z+Math.cos(azimuth)*hor);
-    project(pitch);camera.lookAt(cameraTarget);
+    // Keep vertical damping and the shot's depth framing. Cancel only the
+    // lateral tracking lag so the chassis stays on the optical centreline.
+    const sin=Math.sin(azimuth),cos=Math.cos(azimuth);
+    const lateral=(rendered.X-originX-cameraTarget.x)*cos-(originY-rendered.Y-cameraTarget.z)*sin;
+    viewTarget.copy(cameraTarget);
+    viewTarget.x+=lateral*cos;
+    viewTarget.z-=lateral*sin;
+    camera.position.set(viewTarget.x+sin*hor,viewTarget.y+Math.sin(pitch)*d,viewTarget.z+cos*hor);
+    project(pitch);camera.lookAt(viewTarget);
     renderer.setScissorTest(false);
     renderer.setViewport(0,0,canvasW,viewportH);
     renderer.render(scene,camera);
