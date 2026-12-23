@@ -1,5 +1,5 @@
-const idleBeforeNotice = 5000;
-const idleBeforeCruise = 10000;
+export const idleBeforeCruise = 5 * 60 * 1000;
+const idleBeforeNotice = idleBeforeCruise - 5000;
 
 export function createCruiseMode(hint, glass, start, stop, nowMs=()=>performance.now()) {
   const count = hint.querySelector('.hint-count');

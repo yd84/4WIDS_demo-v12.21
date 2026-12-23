@@ -42,15 +42,15 @@ try{
    if(gl.getError())throw Error('WebGL');
    return rows;
   };
-  step(0);step(9999);step(10000);
+  step(0);step(299999);step(300000);
   return {renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):'',size:[gl.drawingBufferWidth,gl.drawingBufferHeight]};
  });
  console.log(JSON.stringify(info));
  const hz=Number(process.env.HZ||60);
  const rows=[];
- for(let i=0;i<16;i++)rows.push(...await page.evaluate(([i,hz])=>run(10000+1000*i+1000/hz,hz,1000/hz),[i,hz]));
+ for(let i=0;i<16;i++)rows.push(...await page.evaluate(([i,hz])=>run(300000+1000*i+1000/hz,hz,1000/hz),[i,hz]));
  for(const [name,lo,hi] of [['entry',.2,1.2],['sand',2.6,8.1],['exit',8.1,11.6],['rock',12,16]]){
-  const r=rows.filter(d=>d.t>10000+lo*1000&&d.t<=10000+hi*1000&&d.draw);
+  const r=rows.filter(d=>d.t>300000+lo*1000&&d.t<=300000+hi*1000&&d.draw);
   const q=(key,p=.5)=>+r.map(d=>d[key]).sort((a,b)=>a-b)[Math.floor((r.length-1)*p)]?.toFixed(2);
   console.log(name,JSON.stringify({n:r.length,cpu:q('cpu'),total:q('total'),p95:q('total',.95),max:q('total',1),draw:q('draw'),tri:q('tri'),uploads:q('sub'),px:q('pixels'),size:[q('w'),q('h')]}));
  }

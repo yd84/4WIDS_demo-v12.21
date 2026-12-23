@@ -73,7 +73,7 @@ try{
   const take=async()=>{
     const s=await step(-1,30,-.515);
     assert.equal(s.mode,'quiet');assert.ok(!s.route&&!s.glass);
-    assert.equal((await page.evaluate(()=>window.pulses.at(-1)))[2],.35);
+    assert.equal((await page.evaluate(()=>window.pulses.at(-1)))[2],.675);
     await step();
   };
   await init();
@@ -81,14 +81,16 @@ try{
   await freeze('manual');
   assert.equal((await page.evaluate(()=>window.pulses.at(-1)))[1],0);
   await init();
-  for(const [y,interval] of [[-.515,510],[1,220],[-.2725,709.375],[.7575,310.625]]){
+  for(const [y,interval,level] of [[-.515,345.099,.675],[1,220,1],[-.2725,482.192,.5125],[.7575,268.703,.8375]]){
     await step(-1,20,y);
     const n=await page.evaluate(()=>window.pulses.length);
     await step(-1,interval-1,y);
     assert.equal(await page.evaluate(()=>window.pulses.length),n);
     await step(-1,1,y);
     assert.equal(await page.evaluate(()=>window.pulses.length),n+1);
-    assert.deepEqual(await page.evaluate(()=>window.pulses.at(-1).slice(1)),[120,.35]);
+    const [duration,magnitude]=await page.evaluate(()=>window.pulses.at(-1).slice(1));
+    assert.equal(duration,120);
+    assert.ok(Math.abs(magnitude-level)<1e-9);
     await step();
   }
   await init();
@@ -134,18 +136,18 @@ try{
   await waitFor('turn');
   await take();
   await init();
-  await step(-1,10100);
-  await step(-1,299000);
+  assert.ok((await step(-1,300000)).auto);
+  await step(-1,599000);
   await freeze('idle-timer');
   assert.ok(!(await step(-1,500)).glass);
   assert.ok((await step(-1,600)).glass);
   await init();
   await tap(3);
-  await step(-1,325000);
+  await step(-1,625000);
   assert.ok(!(await step()).glass);
   await waitFor('suspension');
   await waitFor('cooldown','phase',90);
-  assert.ok(!(await step(-1,299000)).glass);
+  assert.ok(!(await step(-1,599000)).glass);
   assert.ok((await step(-1,1100)).glass);
   // A point request after a joystick interrupted the lens return must
   // still produce a complete new shot rather than consuming that return.

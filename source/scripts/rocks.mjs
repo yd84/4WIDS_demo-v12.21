@@ -49,7 +49,8 @@ try{
     await step(1,0);
     await press('Up');await press('Right');await step(18);
     await release('Right');await step(53);await release('Up');
-    const atRock=await step(99,100);
+    await step(98,100);
+    const atRock=await step(1,290100);
     assert.equal(atRock.speed,0);assert.equal(atRock.mode,'countdown');
     if(!takeover)await snapshot('blocked');
     const approach=await step(17);

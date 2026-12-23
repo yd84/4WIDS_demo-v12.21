@@ -34,6 +34,10 @@ try {
     };
   });
   const advance=(args={})=>page.evaluate(a=>window.advance(a),args);
+  const startAuto=async()=>{
+    await advance({ms:299900});
+    assert.equal((await advance()).mode,'auto');
+  };
   // Check the painted layer after the CSS cascade, not just the input level.
   const fillClip=key=>page.locator('#legend kbd[data-key="'+key+'"]').evaluate(
     k=>getComputedStyle(k,'::after').clipPath);
@@ -44,11 +48,17 @@ try {
   assert.deepEqual((await advance({lx:1,ry:-1})).levels,zero);
   assert.deepEqual((await advance({frames:1,rx:-1,ly:-1,mapping:''})).levels,zero);
   const drift={lx:-1,ly:-.049,rx:.04,ry:1};
-  assert.equal((await advance({...drift,frames:48})).mode,'countdown');
-  const auto=await advance({...drift,frames:49});
+  // Three 100 ms samples above. Check the last idle millisecond and each tick.
+  assert.equal((await advance({...drift,ms:294999-300})).mode,'ready');
+  for(let n=5;n>0;n--){
+    assert.equal((await advance({...drift,ms:n===5?1:1000})).mode,'countdown');
+    assert.equal(await page.locator('#hint .hint-count').textContent(),String(n));
+  }
+  const auto=await advance({...drift,ms:1000});
   assert.equal(auto.mode,'auto');
   assert.match(auto.hint,/手柄接管/);
   const delay=Number(await page.locator('#screensaver').getAttribute('data-delay-seconds'))*1000;
+  assert.equal(delay,600000);
   assert.equal((await advance({...drift,ms:delay-1})).frost,false);
   assert.equal((await advance({...drift,ms:1})).frost,true);
   const drive={rx:-.515,ly:-.515};
@@ -81,14 +91,14 @@ try {
   await page.evaluate(()=>window.FourWheelLab.submitInput({valid:true,throttle:.4,brake:0,steer:-.3,direction:1}));
   assert.deepEqual((await advance(drive)).levels,[.4,0,0,.3]);
   assert.deepEqual((await advance({rx:.515,frames:2})).levels,[0,0,0,.5]);
-  await advance({frames:101});
+  await startAuto();
   assert.equal((await advance({ms:delay})).frost,true);
   const tap=await advance({button:true});
   assert.equal(tap.mode,'quiet');
   assert.equal(tap.frost,false);
   assert.deepEqual(tap.levels,zero);
   await page.reload();
-  await advance({frames:150});
+  await startAuto();await advance({frames:50});
   const story=page.locator('#traction-story');
   assert.equal(await story.isVisible(),true);
   const during=await advance(drive);
@@ -96,7 +106,7 @@ try {
   assert.deepEqual(during.levels,[.5,0,.5,0]);
   assert.equal(await story.isVisible(),false);
   await page.reload();
-  await advance({frames:174});
+  await startAuto();await advance({frames:74});
   assert.equal(await story.isVisible(),true);
   await page.evaluate(()=>window.FourWheelLab.submitInput({valid:true,throttle:.7,brake:0,steer:0,direction:1}));
   assert.deepEqual((await advance()).levels,[.7,0,0,0]);
@@ -237,7 +247,7 @@ try {
   await expectPage(null);
   await page.keyboard.up('ArrowUp');
   await clickPad(8);
-  await advance({ms:11000});await advance({ms:delay+1});
+  await advance({ms:301000});await advance({ms:delay+1});
   await expectPage('info');
   await clickPad(4);
   await expectPage(null);
@@ -252,7 +262,7 @@ try {
     assert.equal(events.length,1);
     assert.equal(events[0].type,'dual-rumble');
     assert.ok(events[0].duration===120);
-    assert.equal(events[0].strongMagnitude,.35);
+    assert.equal(events[0].strongMagnitude,1);
   };
   // The same thresholds govern takeover, arrows, rumble and calibration.
   await connect();
@@ -262,6 +272,7 @@ try {
   const engaged=await advance({ly:-.05,rx:.04});
   assert.equal(engaged.frost,false);
   assert.deepEqual(engaged.levels,[.020619,0,0,0]);
+  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.363402062)<1e-8);
   assert.deepEqual((await advance({ly:-.04,rx:.05})).levels,[.010309,0,0,.020619]);
   assert.deepEqual((await advance({ly:-.03,rx:.04})).levels,[0,0,0,.010309]);
   assert.deepEqual((await advance({ly:-.04,rx:.03})).levels,zero);
@@ -279,7 +290,7 @@ try {
   await advance({ly:-.03,rx:.03});
   assert.deepEqual((await advance({ly:-.05,rx:.05})).levels,[.020619,0,0,.020619]);
   await connect();
-  await advance({frames:196});
+  await startAuto();await advance({frames:96});
   assert.deepEqual(await log(),[]); // complete automatic story
   assert.equal((await advance({ms:delay})).frost,true);
   assert.deepEqual(await log(),[]);
@@ -294,7 +305,7 @@ try {
   assert.ok(effects.length===32);
   for(const [i,e] of effects.entries()){
     assert.equal(e.strongMagnitude,e.weakMagnitude);
-    assert.equal(e.strongMagnitude,.35);
+    assert.equal(e.strongMagnitude,1);
     if(i)assert.ok(e.at-effects[i-1].at===250);
   }
   // Neutral immediately cancels at speed, including with a held steering axis.
@@ -304,13 +315,15 @@ try {
   const stopped=(await log()).length;
   await advance({lx:-1,rx:-1,ry:1,ly:.04,ms:100,frames:3});
   assert.equal((await log()).length,stopped);
-  // Both motors receive the same fixed strength at every travel.
+  // Hold each travel for a fresh pulse on both channels.
   for(const [ly,level] of [[-.2725,.25],[-.515,.5],[-.7575,.75],[1,1],[.515,.5],[.2725,.25]]){
-    const state=await advance({ms:40,ly,rx:1});
+    const n=(await log()).length;
+    const state=await advance({ms:500,ly,rx:1});
     assert.equal(Math.max(...state.levels.slice(0,2)),level);
+    assert.equal((await log()).length,n+1);
     const last=(await log()).at(-1);
     assert.equal(last.type,'dual-rumble');
-    assert.ok(Math.abs(last.strongMagnitude-.35)<1e-9);
+    assert.ok(Math.abs(last.strongMagnitude-(.35+.65*level))<1e-9);
     assert.equal(last.strongMagnitude,last.weakMagnitude);
   }
   await connect();
@@ -320,9 +333,9 @@ try {
   const held=await advance({ly:.515,ms:100,frames:3});
   assert.equal(held.action,'brake');
   assert.equal(Number(await page.locator('#speed').textContent()),0);
-  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.35)<1e-9);
+  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.675)<1e-9);
   assert.equal((await advance({ly:.515,ms:100,frames:8})).action,'reverse');
-  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.35)<1e-9);
+  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.675)<1e-9);
   await advance({ms:10});
   assert.equal((await log()).at(-1).type,'reset');
   for(const stop of ['disconnect','keyboard','bridge','blur','panel','pause']){
@@ -377,7 +390,7 @@ try {
     assert.deepEqual(await view(),original);
   }
   // Both toggles work during automatic driving and wake the display without driving.
-  assert.equal((await advance({frames:102})).mode,'auto');
+  await startAuto();
   assert.ok((await advance({ms:delay})).frost);
   await hold(4);await hold(5);
   const shown=await advance();
@@ -388,7 +401,7 @@ try {
   // Buttons work together with manual control, without changing force or steering.
   await hold(4);await hold(5);
   assert.deepEqual((await advance(drive)).levels,[.5,0,.5,0]);
-  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.35)<1e-9);
+  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.675)<1e-9);
   await hold(4,false);await hold(5,false);await advance();await settle();
   assert.deepEqual(await view(),original);
   await page.emulateMedia({reducedMotion:'reduce'});

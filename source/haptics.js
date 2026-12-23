@@ -1,10 +1,6 @@
-// The actuator ends each pulse. Only the silent interval changes with travel.
-const DURATION_MS=120, LEVEL=.35;
-function quietMs(travel){
-  // Smoothstep on calibrated travel keeps the rhythm steady near both ends.
-  const u=Math.min(1,Math.max(0,travel));
-  return 680-580*u*u*(3-2*u);
-}
+// Linear pulse rate (pulses per second) and strength, fixed pulse length.
+const DURATION_MS=120, BASE_LEVEL=.35;
+const MIN_RATE=1000/(DURATION_MS+680), MAX_RATE=1000/(DURATION_MS+100);
 
 function actuator(pad){
   try{
@@ -31,7 +27,7 @@ export function createHaptics(){
   function disconnect(i){if(index===i)stop();}
   function update(input,now){
     // Use the same calibrated left-stick travel as the drive indicators.
-    // Brake, reverse and forward share one magnitude, even at standstill.
+    // Forward, braking and reverse use the same curve, even at standstill.
     const pad=input?.hardware;
     const travel=input?Math.max(input.up,input.down):0;
     if(!pad||pad.connected===false||!Number.isFinite(travel)||travel<=0){
@@ -43,9 +39,13 @@ export function createHaptics(){
       motor=actuator(pad);
       index=pad.index;id=pad.id;
     }
-    // Re-evaluate the gap even during silence; a deeper push responds
-    // immediately once the new gap has elapsed. Never queue missed pulses.
-    if(!motor||now<retryAt||now-lastSent<DURATION_MS+quietMs(travel)-1e-6)return;
+    if(!motor||now<retryAt)return;
+    // Re-evaluate the next onset every frame. Let each pulse finish and
+    // sample strength at the actual onset, without queuing missed pulses.
+    const u=Math.min(1,travel);
+    const rate=MIN_RATE+(MAX_RATE-MIN_RATE)*u;
+    if(now-lastSent<1000/rate-1e-6)return;
+    const level=BASE_LEVEL+(1-BASE_LEVEL)*u;
     lastSent=now;
     const token=++generation;
     playing=true;
@@ -56,8 +56,8 @@ export function createHaptics(){
     }
     try{
       const result=motor.playEffect&&(!motor.effects?.length||motor.effects.includes('dual-rumble'))
-        ?motor.playEffect('dual-rumble',{startDelay:0,duration:DURATION_MS,strongMagnitude:LEVEL,weakMagnitude:LEVEL})
-        :motor.pulse(LEVEL,DURATION_MS);
+        ?motor.playEffect('dual-rumble',{startDelay:0,duration:DURATION_MS,strongMagnitude:level,weakMagnitude:level})
+        :motor.pulse(level,DURATION_MS);
       Promise.resolve(result).then(ok=>{if(ok===false)failed();},failed);
     }catch{failed();}
   }

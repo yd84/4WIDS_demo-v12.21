@@ -26,9 +26,11 @@ try{
       const ring=q('#shot-ring'),story=q('#traction-story'),hint=q('#hint');
       const counters={turn:0,suspension:0,sand:0};
       let prev='';
-      for(let ms=0;ms<310000;ms+=100){
+      // Keep the original five-minute sampling window after the idle period.
+      window.update(0);
+      window.update(299900);
+      for(let ms=300000;ms<600000;ms+=100){
         window.update(ms);
-        if(ms<10000)continue;
         if(hint.dataset.mode!=='auto'||!q('#screensaver').hidden)throw Error('Unexpected interruption');
         const active=ring.dataset.phase==='focus';
         if(active&&!story.hidden)throw Error('Overlapping shots');

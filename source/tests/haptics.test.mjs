@@ -9,7 +9,7 @@ function input(hardware,up=1,down=0){
   return {hardware,up,down,steer:0};
 }
 
-test('calibrated left Y controls the silent gap, not strength, in either direction',()=>{
+test('calibrated left Y sets the strength of both motors in either direction',()=>{
   const h=createHaptics(),log=[];
   const pad={index:1,id:'pad',mapping:'standard',axes:[1,0,-1,1],buttons:[],
     vibrationActuator:{playEffect:(_,params)=>log.push(params),reset:()=>log.push(null)}};
@@ -17,37 +17,40 @@ test('calibrated left Y controls the silent gap, not strength, in either directi
   function push(y,profile){
     pad.axes[1]=y;
     const state=decodePad(pad,profile);
-    h.update({...state,hardware:pad},now+=100);
+    h.update({...state,hardware:pad},now+=800);
   }
   for(const y of [-.049,0,.03,.049])push(y);
   assert.deepEqual(log,[]);
   for(const sign of [-1,1]){
     for(const fraction of [.25,.5,.75,1]){
       push(sign*(.03+.97*fraction));
-      assert.ok(log.at(-1).strongMagnitude===.35);
+      assert.ok(Math.abs(log.at(-1).strongMagnitude-(.35+.65*fraction))<1e-9);
       assert.equal(log.at(-1).strongMagnitude,log.at(-1).weakMagnitude);
     }
   }
   const profile={drive:{axis:1,sign:1,zero:.07},steer:{axis:2,sign:-1,zero:0}};
   for(const sign of [-1,1]){
     push(.07+sign*(1-sign*.07)*.515,profile);
-    assert.ok(log.at(-1).weakMagnitude===.35);
+    assert.ok(Math.abs(log.at(-1).weakMagnitude-.675)<1e-9);
   }
   push(.07,profile);
   assert.equal(log.at(-1),null);
 });
 
-test('120 ms pulses use the same S-shaped silent gap in both directions',()=>{
-  for(const [travel,gap] of [[.00001,680],[.1,663.76],[.25,589.375],[.5,390],[.75,190.625],[.9,116.24],[1,100],[1.05,100]]){
+test('120 ms pulses get stronger and more frequent over the entire effective range',()=>{
+  for(const travel of [.00001,...Array.from({length:100},(_,i)=>(i+1)/100),1.05]){
+    const u=Math.min(travel,1);
+    // Interpolate between 1 pulse per 800 ms and 1 per 220 ms.
+    const period=1/((1-u)/800+u/220),level=.35+.65*u;
     for(const dir of [1,-1]){
       const events=[],h=createHaptics();
       const pad={index:3,vibrationActuator:{playEffect:(effect,p)=>events.push(p)}};
       const s=dir===1?input(pad,travel):input(pad,0,travel);
-      h.update(s,0);h.update(s,120+gap-.01);
+      h.update(s,0);h.update(s,period-.01);
       assert.equal(events.length,1);
-      h.update(s,120+gap);
+      h.update(s,period);
       assert.equal(events.length,2);
-      for(const e of events)assert.deepEqual(e,{startDelay:0,duration:120,strongMagnitude:.35,weakMagnitude:.35});
+      for(const e of events)assert.deepEqual(e,{startDelay:0,duration:120,strongMagnitude:level,weakMagnitude:level});
     }
   }
 });
@@ -74,7 +77,7 @@ test('constant travel stays constant while speed and terrain change at 30, 60 an
     assert.ok(events.some(e=>e.sand>.4)&&events.some(e=>!e.sand));
     for(const [i,e] of events.entries()){
       assert.equal(e.effect,'dual-rumble');
-      assert.equal(e.strongMagnitude,.35);
+      assert.equal(e.strongMagnitude,1);
       assert.equal(e.weakMagnitude,e.strongMagnitude);
       if(i){
         const gap=e.time-events[i-1].time;
@@ -90,11 +93,11 @@ test('changing travel refreshes early, neutral stops immediately even when steer
   const pad={index:4,id:'pad',hapticActuators:[{pulse:(m,d)=>log.push([m,d])}]};
   h.update(input(pad,.25),0);
   h.update(input(pad,.75),35);
-  assert.deepEqual(log,[[.35,120]]);
-  h.update(input(pad,.75),310.62);
+  assert.deepEqual(log,[[.5125,120]]);
+  h.update(input(pad,.75),268.70);
   assert.equal(log.length,1);
-  h.update(input(pad,.75),310.625);
-  assert.deepEqual(log.map(e=>e[0]),[.35,.35]);
+  h.update(input(pad,.75),268.71);
+  assert.deepEqual(log.map(e=>e[0]),[.5125,.8375]);
   h.update({...input(pad,0),steer:1},366);
   assert.deepEqual(log.at(-1),[0,0]);
   h.update(input(pad,0),385);
@@ -106,6 +109,19 @@ test('changing travel refreshes early, neutral stops immediately even when steer
   h.update(null,401);
   assert.deepEqual(log.at(-1),[0,0]);
   assert.equal(log.length,7);
+});
+
+test('backing off delays and softens the next pulse without replaying missed ones',()=>{
+  const h=createHaptics(),log=[];
+  const pad={index:2,vibrationActuator:{playEffect:(_,p)=>log.push(p.strongMagnitude)}};
+  h.update(input(pad,1),0);
+  h.update(input(pad,.25),220);
+  h.update(input(pad,.25),482.19);
+  assert.deepEqual(log,[1]);
+  h.update(input(pad,.25),482.20);
+  h.update(input(pad,.5),3000);
+  h.update(input(pad,1),3001);
+  assert.deepEqual(log,[1,.5125,.675]);
 });
 
 test('no actuator output for invalid travel and no delayed restart after release',async()=>{
@@ -124,7 +140,7 @@ test('no actuator output for invalid travel and no delayed restart after release
   rejectFirst(Error('preempted'));
   await Promise.resolve();
   h.update(null,5);
-  assert.deepEqual(log,[.35,0,.35,0]);
+  assert.deepEqual(log,[.675,0,.5125,0]);
 });
 
 test('unsupported and rejected effects stay nonfatal, retries back off and new devices still work',async()=>{

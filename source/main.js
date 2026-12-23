@@ -24,7 +24,7 @@ import { createOrbit } from './orbit.js';
 import { createInstruments } from './instruments.js';
 import { FixedClock, STEP } from './timing.js';
 import {createPresentationClock} from './presentation-clock.js';
-import { createCruiseMode } from './cruise-mode.js';
+import { createCruiseMode, idleBeforeCruise } from './cruise-mode.js';
 import {groundHeight} from './world.js';
 import {SandEncounters} from './sand-encounters.js';
 import { CruisePlanner } from './cruise-planner.js';
@@ -596,7 +596,10 @@ function boot() {
     const opacity=(halo*(reduce.matches ? .55 : .60+.06*Math.sin(time*.004))).toFixed(2);
     if(haloEl.style.opacity!==opacity)haloEl.style.opacity=opacity;
   }
-  fit();cruise.reset(preview?-10000:performance.now());requestAnimationFrame(frame);
+  fit();
+  // The dedicated turning comparison starts on the first frame.
+  cruise.reset(preview ? -idleBeforeCruise : lecture.time());
+  requestAnimationFrame(frame);
   // Warm up currently hidden guide, trail and spray materials while parked.
   const warm=()=>{if(!lost&&firstStandstill)renderer.compile(scene,camera);};
   if(window.requestIdleCallback)window.requestIdleCallback(warm,{timeout:1800});

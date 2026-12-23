@@ -164,7 +164,7 @@ try {
   assert.deepEqual(await state(),before);
   await page.keyboard.up('ArrowUp');
   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-  await tick(49);
+  await tick(1,294900);
   assert.notEqual((await state()).mode,'countdown');
   for(let i=5;i>=1;i--) {
     await tick(i===5?1:10);
@@ -217,7 +217,8 @@ try {
   // A late frame must start a full demo interval, not jump straight to frost.
   const glass=page.locator('#screensaver');
   const delay=Number(await glass.getAttribute('data-delay-seconds'))*1000;
-  await tick(1,17000);
+  assert.equal(delay,600000);
+  await tick(1,307000);
   assert.equal((await state()).mode,'auto');
   await tick(1,delay-1);
   assert.equal(await glass.isVisible(),false);
@@ -285,7 +286,7 @@ try {
   await tick();
   await grab('fullscreen-control');
   const enterGlass=async()=>{
-    await tick(1,10000);
+    await tick(1,300000);
     await tick(1,delay);
     assert.equal(await glass.isVisible(),true);
   };
@@ -331,7 +332,7 @@ try {
   for(const automatic of [true,false]){
     await page.reload();
     await tick(1,0);
-    if(automatic)await tick(1,10000);
+    if(automatic)await tick(1,300000);
     else await page.keyboard.down('ArrowUp');
     const observation=await page.evaluate(automatic=>{
       const q=s=>document.querySelector(s);
@@ -464,7 +465,7 @@ try {
   // Inspect the synchronized chassis and vehicle highlights at both ends of the story.
   if(output) {
     await page.reload();
-    await tick(1,0);await tick(1,10000);await tick(31);
+    await tick(1,0);await tick(1,300000);await tick(31);
     assert.equal(await page.locator('#traction-story').getAttribute('data-stage'),'limit');
     await grab('limit');
     await tick(45);
@@ -473,7 +474,7 @@ try {
   }
   // Take over mid-dispatch. The first input is consumed by the car immediately.
   await page.reload();
-  await tick(1,0);await tick(1,10000);await tick(51);
+  await tick(1,0);await tick(1,300000);await tick(51);
   const caption=page.locator('#traction-story');
   assert.equal(await caption.isVisible(),true);
   assert.equal(await caption.getAttribute('data-stage'),'dispatch');
@@ -484,14 +485,14 @@ try {
   assert.equal(await page.evaluate(()=>window.zoom),1);
   await page.keyboard.up('ArrowDown');
   await page.emulateMedia({reducedMotion:'reduce'});
-  await page.reload();await tick(1,0);await tick(1,10000);await tick(51);
+  await page.reload();await tick(1,0);await tick(1,300000);await tick(51);
   assert.equal(await caption.isVisible(),false);
   assert.ok((await state()).speed>0);
   assert.equal(await page.evaluate(()=>window.zoom),1);
   // A complete automatic suspension shot including the first approach
   // frame and all of the return. Preserve the energy accounting throughout.
   await page.emulateMedia({reducedMotion:'no-preference'});
-  await page.reload();await tick(1,0);await tick(1,10000);
+  await page.reload();await tick(1,0);await tick(1,300000);
   const trace=await page.evaluate(()=>{
     const find=n=>window.mainScene.getObjectByName(n);
     const names=['左前','右前','左后','右后'];
