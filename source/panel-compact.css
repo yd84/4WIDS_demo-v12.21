@@ -231,11 +231,12 @@
   position: absolute; inset: 0;
   display: grid; place-items: center; pointer-events: none;
   background: var(--ink); color: #fff;
-  clip-path: inset(var(--empty) 0 0 0);
 }
-kbd[data-key="ArrowDown"]::after { clip-path: inset(0 0 var(--empty) 0); }
-kbd[data-key="ArrowLeft"]::after { clip-path: inset(0 0 0 var(--empty)); }
-kbd[data-key="ArrowRight"]::after { clip-path: inset(0 var(--empty) 0 0); }
+/* Clip the arrowhead side so the fill advances from the tail to the tip. */
+#legend kbd[data-key="ArrowUp"]::after { clip-path: inset(var(--empty) 0 0 0); }
+#legend kbd[data-key="ArrowDown"]::after { clip-path: inset(0 0 var(--empty) 0); }
+#legend kbd[data-key="ArrowLeft"]::after { clip-path: inset(0 0 0 var(--empty)); }
+#legend kbd[data-key="ArrowRight"]::after { clip-path: inset(0 var(--empty) 0 0); }
 @media (hover:hover) { #legend button:hover kbd:not(.engaged) { border-color: #7f99b5; background: #eff5fc; } }
 #legend button kbd.on { transform: translateY(1px); }
 #legend kbd.engaged { color: var(--ink); border-color: var(--ink); }

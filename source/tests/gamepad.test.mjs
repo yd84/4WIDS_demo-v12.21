@@ -12,12 +12,12 @@ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,a+' ≠ '+b);
 test('only left Y and right X drive, with independent linear travel and centre dead zones',()=>{
   const p=make();
   assert.equal(decodePad(p).active,false);
-  p.axes=[1,-.1,.1,-1];
+  p.axes=[1,-.049,.049,-1];
   assert.equal(decodePad(p).active,false);
   p.id='Xbox 360 Controller (XInput STANDARD GAMEPAD)';
   for(const drive of [-1,-.75,-.5,-.15,0,.15,.5,.75,1]){
     for(const steer of [-1,-.25,0,.25,1]){
-      const deflect=x=>x===0?0:-Math.sign(x)*(.1+.9*Math.abs(x));
+      const deflect=x=>x===0?0:-Math.sign(x)*(.03+.97*Math.abs(x));
       p.axes=[-1,deflect(drive),deflect(steer),1];
       const s=decodePad(p);
       near(s.up,Math.max(0,drive));near(s.down,Math.max(0,-drive));near(s.steer,steer);
@@ -27,13 +27,79 @@ test('only left Y and right X drive, with independent linear travel and centre d
   }
 });
 
+test('each stick engages at 5%, holds through 4% and releases at 3% in both directions',()=>{
+  const p=make(),read=createGamepadReader({getGamepads:()=>[p]});
+  for(const sign of [-1,1]){
+    const move=(drive,steer)=>{
+      p.axes=[1,-sign*drive,-sign*steer,-1];
+      const s=read();
+      return [(s.up-s.down)*sign,s.steer*sign,s.active];
+    };
+    const check=(x,y,a,b)=>{
+      const [drive,steer,active]=move(x,y);
+      near(drive,a);near(steer,b);assert.equal(active,!!(a||b));
+    };
+    check(.049,.04,0,0);
+    check(.05,.04,2/97,0);
+    check(.04,.05,1/97,2/97);
+    check(.03,.04,0,1/97);
+    check(.04,.03,0,0);
+    check(.04,.04,0,0);
+    check(1,1,1,1);
+    check(-.04,-.04,0,0);
+    check(-.05,-.05,-2/97,-2/97);
+    check(0,0,0,0);
+  }
+});
+
+test('hold state is per slot and cleared on disconnect, invalid input and device changes',()=>{
+  const a=make(),b=make(1),read=createGamepadReader({getGamepads:()=>[a,b]});
+  b.axes[1]=-.04;
+  for(const reset of [
+    ()=>read.disconnect(0),
+    ()=>{a.connected=false;read();a.connected=true;},
+    ()=>{a.axes[2]=NaN;read();a.axes[2]=0;},
+    ()=>{a.id='replacement';},
+    ()=>read.save(a,null),
+    ()=>read.resetAxes()
+  ]){
+    a.axes[1]=-.07;assert.ok(read().active);
+    assert.equal(read.sample(b).active,false);
+    a.axes[1]=-.04;assert.ok(read().active);
+    reset();
+    assert.equal(read().active,false);
+  }
+});
+
+test('calibrated centre and unequal axis ranges use the same thresholds and release guard',()=>{
+  const p=make(),read=createGamepadReader({getGamepads:()=>[p]});
+  const zero=.08;
+  read.save(p,{drive:{axis:1,zero,sign:-1},steer:{axis:2,zero:0,sign:-1}});
+  for(const sign of [-1,1]){
+    const push=x=>{
+      p.axes[1]=Math.fround(zero+sign*(1-sign*zero)*x);
+      return read();
+    };
+    assert.equal(push(.04).active,false);
+    assert.ok(push(.05).active);
+    assert.ok(push(.04).active);
+    read.waitForRelease();
+    assert.equal(push(.04).active,false);
+    assert.equal(push(.07).active,false);
+    assert.equal(push(.03).active,false);
+    assert.equal(push(.04).active,false);
+    assert.ok(push(.05).active);
+    assert.equal(push(.03).active,false);
+  }
+});
+
 test('triggers, D-pad and other buttons can wake but neither drive nor override the sticks',()=>{
   const p=make();
   for(const [i,button] of p.buttons.entries()){
     button.value=1;button.pressed=true;
     p.axes=[1,0,0,-1];
     assert.deepEqual(decodePad(p),{index:0,steer:0,up:0,down:0,active:![0,1,2,3,4,5,8,9].includes(i)});
-    p.axes=[0,-.55,.55,0];
+    p.axes=[0,-.515,.515,0];
     const s=decodePad(p);
     near(s.up,.5);near(s.down,0);near(s.steer,-.5);
     button.value=0;button.pressed=false;
@@ -78,14 +144,14 @@ test('SELECT and START select glass pages only on a new press, independently of 
 
 test('braking is proportional and uses the existing standstill dwell before reversing',()=>{
   const input=new DriverInput(),p=make();
-  p.axes[1]=.55;
+  p.axes[1]=.515;
   const brake=decodePad(p);
   near(input.read(1,.6,0,brake).brake,.5);
   near(input.read(0,.47,0,brake).brake,.5);
   const reverse=input.read(0,.02,0,brake);
   near(reverse.throttle,.5);
   assert.equal(reverse.direction,-1);
-  p.axes[1]=-.325;
+  p.axes[1]=-.2725;
   near(input.read(-1,.01,0,decodePad(p)).brake,.25);
   near(input.read(0,.01,0,brake).brake,.5);
 });
@@ -122,7 +188,7 @@ test('raw devices learn two centred, independent, polarised axes and reject old 
   assert.ok(!validProfile(p,{steer,up:{button:7},down:{button:6}}));
   assert.equal(read.save(p,{steer,drive}),false); // no localStorage in this test
   assert.equal(read().steer,1);
-  p.axes[0]=.06-1.06*.55;p.axes[3]=-.04+1.04*.55;
+  p.axes[0]=.06-1.06*.515;p.axes[3]=-.04+1.04*.515;
   near(read().up,.5);near(read().steer,-.5);
   p.axes[3]=-1;
   assert.equal(read().up,0);assert.equal(read().down,1);
@@ -169,7 +235,7 @@ test('L and R fire independently once per press and preserve simultaneous stick 
   assert.equal(expect(true,false).active,false);
   p.buttons[5].pressed=false;
   expect(false,false);
-  p.axes[1]=-.55;p.axes[2]=.55;
+  p.axes[1]=-.515;p.axes[2]=.515;
   p.buttons[5].pressed=true;
   const s=expect(false,true);
   near(s.steer,-.5);near(s.up,.5);assert.ok(s.active);

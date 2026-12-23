@@ -1,7 +1,7 @@
 // In the browser's standard layout, only left Y and right X drive the car.
-// Each axis has its own dead zone so moving an unused axis has no effect.
+// Independent hysteresis for each controller and axis, after centre calibration.
 const finite=Number.isFinite;
-const deadZone=.10;
+const engage=.05,release=.03,axisEpsilon=1e-7; // tolerate float32 boundary samples
 const value=b=>finite(b?.value)?b.value:Number(!!b?.pressed);
 const pressed=b=>!!b?.pressed||value(b)>.5;
 // Standard Gamepad uses *positions*. SN30 Pro face legends, clockwise
@@ -20,21 +20,26 @@ function takeoverButton(button,i){
 const identity=p=>JSON.stringify([p.id||'',p.mapping,p.axes.length,p.buttons.length]);
 const standard={drive:{axis:1,zero:0,sign:-1},steer:{axis:2,zero:0,sign:-1}};
 
-function stick(p,{axis,zero,sign}){
+function stick(p,{axis,zero,sign},previous=0){
   const raw=p.axes[axis];
   if(!finite(raw))return NaN;
   const delta=raw-zero;
   const range=1-zero*Math.sign(delta);
   const travel=Math.abs(delta)/range;
-  if(travel<=deadZone)return 0;
-  return sign*Math.sign(delta)*Math.min(1,(travel-deadZone)/(1-deadZone));
+  const direction=sign*Math.sign(delta);
+  // A sign change may have skipped the centre between polls. The opposite
+  // direction must cross the entry threshold on its own.
+  if(travel<=release+axisEpsilon)return 0;
+  if(direction*previous<=0&&travel<engage-axisEpsilon)return 0;
+  return direction*Math.min(1,(travel-release)/(1-release));
 }
 
-export function decodePad(p,profile){
+export function decodePad(p,profile,previous){
   if(!p||p.connected===false||!p.axes||!p.buttons)return null;
   if(!profile&&p.mapping==='standard')profile=standard;
   if(!profile||!profile.drive||!profile.steer)return null;
-  const drive=stick(p,profile.drive),steer=stick(p,profile.steer);
+  const drive=stick(p,profile.drive,previous?.drive);
+  const steer=stick(p,profile.steer,previous?.steer);
   if(!finite(drive)||!finite(steer))return null;
   const wake=p.mapping==='standard'?takeoverButton:pressed;
   return {index:p.index,steer,up:Math.max(0,drive),down:Math.max(0,-drive),
@@ -65,7 +70,7 @@ export function validProfile(p,m){
 
 // The v2 namespace keeps old trigger calibrations out of the dual-stick setup.
 export function createGamepadReader(browser){
-  const profiles=new Map(),heldDisplay=new Map();
+  const profiles=new Map(),heldDisplay=new Map(),motions=new Map();
   let current=null,blocked=false,reason='';
   function devices(){
     if(typeof browser.getGamepads!=='function'){
@@ -80,8 +85,7 @@ export function createGamepadReader(browser){
     }
   }
   const key=p=>'4wids.pad.v2.'+identity(p);
-  function profile(p){
-    const k=key(p);
+  function profile(p,k=key(p)){
     if(!profiles.has(k)){
       let data=null;
       try{data=JSON.parse(localStorage.getItem(k));}catch{}
@@ -93,11 +97,27 @@ export function createGamepadReader(browser){
     const k=key(p);
     if(data&&!validProfile(p,data))throw Error('Invalid controller layout');
     profiles.set(k,data);
+    motions.delete(p.index);
     try{
       if(data)localStorage.setItem(k,JSON.stringify(data));
       else localStorage.removeItem(k);
       return true;
     }catch{return false;}
+  }
+  function sample(p){
+    const k=key(p),mapping=profile(p,k);
+    let previous=motions.get(p.index);
+    if(previous&&(previous.key!==k||previous.mapping!==mapping))previous=null;
+    const state=decodePad(p,mapping,previous);
+    if(state&&(state.up||state.down||state.steer)){
+      if(!previous){
+        previous={key:k,mapping};
+        motions.set(p.index,previous);
+      }
+      previous.drive=state.up-state.down;
+      previous.steer=state.steer;
+    }else motions.delete(p.index);
+    return state;
   }
   function displayPresses(p){
     const held=displayMask(p),previous=heldDisplay.get(p.index)||0;
@@ -109,9 +129,10 @@ export function createGamepadReader(browser){
     let best=null,rank=-1,unmapped=false;
     const pads=devices();
     for(const i of heldDisplay.keys())if(!pads.some(p=>p.index===i))heldDisplay.delete(i);
+    for(const i of motions.keys())if(!pads.some(p=>p.index===i))motions.delete(i);
     for(const p of pads){
       const taps=displayPresses(p);
-      const state=decodePad(p,profile(p));
+      const state=sample(p);
       if(!state){unmapped=true;continue;}
       // Do not let an idle controller in slot 0 mask an active second pad.
       // Select one complete command. No cross-device mixing.
@@ -134,13 +155,17 @@ export function createGamepadReader(browser){
     }
     return best;
   }
-  return Object.assign(read,{devices,profile,save,identity,reason:()=>reason,
-    disconnect(index){heldDisplay.delete(index);},
+  return Object.assign(read,{devices,profile,save,sample,identity,reason:()=>reason,
+    disconnect(index){heldDisplay.delete(index);motions.delete(index);},
+    resetAxes(){motions.clear();},
     waitForRelease(){
       const pads=devices();
       heldDisplay.clear();
-      for(const p of pads)displayPresses(p);
-      blocked=pads.some(p=>decodePad(p,profile(p))?.active);
+      blocked=false;
+      for(const p of pads){
+        displayPresses(p);
+        if(sample(p)?.active)blocked=true;
+      }
       current=null;
     }});
 }

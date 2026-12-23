@@ -71,7 +71,7 @@ try{
     await capture(label);
   }
   const take=async()=>{
-    const s=await step(-1,30,-.55);
+    const s=await step(-1,30,-.515);
     assert.equal(s.mode,'quiet');assert.ok(!s.route&&!s.glass);
     assert.equal((await page.evaluate(()=>window.pulses.at(-1)))[2],.35);
     await step();
@@ -81,7 +81,7 @@ try{
   await freeze('manual');
   assert.equal((await page.evaluate(()=>window.pulses.at(-1)))[1],0);
   await init();
-  for(const [y,interval] of [[-.55,510],[1,220],[-.325,709.375],[.775,310.625]]){
+  for(const [y,interval] of [[-.515,510],[1,220],[-.2725,709.375],[.7575,310.625]]){
     await step(-1,20,y);
     const n=await page.evaluate(()=>window.pulses.length);
     await step(-1,interval-1,y);

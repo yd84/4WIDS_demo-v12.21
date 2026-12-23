@@ -34,13 +34,16 @@ try {
     };
   });
   const advance=(args={})=>page.evaluate(a=>window.advance(a),args);
+  // Check the painted layer after the CSS cascade, not just the input level.
+  const fillClip=key=>page.locator('#legend kbd[data-key="'+key+'"]').evaluate(
+    k=>getComputedStyle(k,'::after').clipPath);
   const zero=[0,0,0,0];
   await page.goto(new URL(process.env.PI4?'../dist/pi4.html':'../dist/index.html',import.meta.url).href);
   const ready=await advance();
   assert.match(ready.hint,/左杆.*前进.*制动.*右杆.*转向/);
   assert.deepEqual((await advance({lx:1,ry:-1})).levels,zero);
   assert.deepEqual((await advance({frames:1,rx:-1,ly:-1,mapping:''})).levels,zero);
-  const drift={lx:-1,ly:-.08,rx:.06,ry:1};
+  const drift={lx:-1,ly:-.049,rx:.04,ry:1};
   assert.equal((await advance({...drift,frames:48})).mode,'countdown');
   const auto=await advance({...drift,frames:49});
   assert.equal(auto.mode,'auto');
@@ -48,31 +51,36 @@ try {
   const delay=Number(await page.locator('#screensaver').getAttribute('data-delay-seconds'))*1000;
   assert.equal((await advance({...drift,ms:delay-1})).frost,false);
   assert.equal((await advance({...drift,ms:1})).frost,true);
-  const drive={rx:-.55,ly:-.55};
+  const drive={rx:-.515,ly:-.515};
   const manual=await advance(drive);
   assert.equal(manual.frost,false);
   assert.equal(manual.mode,'quiet');
   assert.deepEqual(manual.levels,[.5,0,.5,0]);
+  assert.equal(await fillClip('ArrowUp'),'inset(50% 0px 0px)');
+  assert.equal(await fillClip('ArrowLeft'),'inset(0px 0px 0px 50%)');
   assert.equal((await advance({...drive,frames:102})).mode,'quiet');
-  const brake=await advance({rx:.55,ly:.775});
+  const brake=await advance({rx:.515,ly:.7575});
   assert.deepEqual(brake.levels,[0,.75,0,.5]);
+  assert.equal(await fillClip('ArrowDown'),'inset(0px 0px 25%)');
+  assert.equal(await fillClip('ArrowRight'),'inset(0px 50% 0px 0px)');
   assert.equal(brake.action,'brake');
   assert.deepEqual((await advance({...drive,connected:false})).levels,zero);
   assert.deepEqual((await advance()).levels,zero);
   await page.reload();
   await advance();
-  assert.equal((await advance({ly:.55,frames:4})).action,'brake');
-  const reverse=await advance({ly:.55,frames:7});
+  assert.equal((await advance({ly:.515,frames:4})).action,'brake');
+  const reverse=await advance({ly:.515,frames:7});
   assert.equal(reverse.action,'reverse');
   assert.deepEqual(reverse.levels,[0,.5,0,0]);
-  assert.equal((await advance({ly:-.55})).action,'brake');
+  assert.equal(await fillClip('ArrowDown'),'inset(0px 0px 50%)');
+  assert.equal((await advance({ly:-.515})).action,'brake');
   assert.deepEqual((await advance()).levels,zero);
   await page.keyboard.down('ArrowRight');
   assert.deepEqual((await advance(drive)).levels,[0,0,0,1]);
   await page.keyboard.up('ArrowRight');
   await page.evaluate(()=>window.FourWheelLab.submitInput({valid:true,throttle:.4,brake:0,steer:-.3,direction:1}));
   assert.deepEqual((await advance(drive)).levels,[.4,0,0,.3]);
-  assert.deepEqual((await advance({rx:.55,frames:2})).levels,[0,0,0,.5]);
+  assert.deepEqual((await advance({rx:.515,frames:2})).levels,[0,0,0,.5]);
   await advance({frames:101});
   assert.equal((await advance({ms:delay})).frost,true);
   const tap=await advance({button:true});
@@ -124,14 +132,14 @@ try {
   await axis(3,0);await axis(0,1);await press('Enter');
   assert.match(await page.locator('.pad-info').textContent(),/已保存/);
   assert.deepEqual((await raw()).levels,zero);
-  await axis(0,.55);await axis(3,1);
+  await axis(0,.515);await axis(3,1);
   await raw();
   assert.deepEqual(await page.locator('.pad-bars b').allTextContents(),['100%','0%','50%','0%']);
   if(process.env.PAD_SCREEN)await page.screenshot({path:process.env.PAD_SCREEN});
   await press('p');
   assert.deepEqual((await raw()).levels,zero);
   await axis(3,0);await axis(0,0);await raw();
-  await axis(3,1);await axis(0,.55);
+  await axis(3,1);await axis(0,.515);
   assert.deepEqual((await raw()).levels,[1,0,.5,0]);
   await page.reload();
   await raw();await axis(3,-1);
@@ -246,6 +254,30 @@ try {
     assert.ok(events[0].duration===120);
     assert.equal(events[0].strongMagnitude,.35);
   };
+  // The same thresholds govern takeover, arrows, rumble and calibration.
+  await connect();
+  await clickPad(9);
+  assert.equal((await advance({ly:-.04,rx:.04})).frost,true);
+  assert.deepEqual(await log(),[]);
+  const engaged=await advance({ly:-.05,rx:.04});
+  assert.equal(engaged.frost,false);
+  assert.deepEqual(engaged.levels,[.020619,0,0,0]);
+  assert.deepEqual((await advance({ly:-.04,rx:.05})).levels,[.010309,0,0,.020619]);
+  assert.deepEqual((await advance({ly:-.03,rx:.04})).levels,[0,0,0,.010309]);
+  assert.deepEqual((await advance({ly:-.04,rx:.03})).levels,zero);
+  assert.deepEqual((await log()).map(e=>e.type),['dual-rumble','reset']);
+  await press('p');
+  const bars=()=>page.locator('.pad-bars b').allTextContents();
+  await advance({ly:-.04,rx:.04});
+  assert.deepEqual(await bars(),['0%','0%','0%','0%']);
+  await advance({ly:-.05,rx:.05});
+  await advance({ly:-.04,rx:.04});
+  assert.deepEqual(await bars(),['1%','0%','0%','1%']);
+  await press('p');
+  assert.deepEqual((await advance({ly:-.04,rx:.04})).levels,zero);
+  assert.deepEqual((await advance({ly:-.06,rx:.06})).levels,zero);
+  await advance({ly:-.03,rx:.03});
+  assert.deepEqual((await advance({ly:-.05,rx:.05})).levels,[.020619,0,0,.020619]);
   await connect();
   await advance({frames:196});
   assert.deepEqual(await log(),[]); // complete automatic story
@@ -270,10 +302,10 @@ try {
   assert.ok(Number(await page.locator('#speed').textContent())>0);
   assert.equal((await log()).at(-1).type,'reset');
   const stopped=(await log()).length;
-  await advance({lx:-1,rx:-1,ry:1,ly:.08,ms:100,frames:3});
+  await advance({lx:-1,rx:-1,ry:1,ly:.04,ms:100,frames:3});
   assert.equal((await log()).length,stopped);
   // Both motors receive the same fixed strength at every travel.
-  for(const [ly,level] of [[-.325,.25],[-.55,.5],[-.775,.75],[1,1],[.55,.5],[.325,.25]]){
+  for(const [ly,level] of [[-.2725,.25],[-.515,.5],[-.7575,.75],[1,1],[.515,.5],[.2725,.25]]){
     const state=await advance({ms:40,ly,rx:1});
     assert.equal(Math.max(...state.levels.slice(0,2)),level);
     const last=(await log()).at(-1);
@@ -285,11 +317,11 @@ try {
   await advance({rx:-1,frames:5});
   assert.deepEqual(await log(),[]);
   // The reverse dwell provides a reproducible nonzero input at zero speed.
-  const held=await advance({ly:.55,ms:100,frames:3});
+  const held=await advance({ly:.515,ms:100,frames:3});
   assert.equal(held.action,'brake');
   assert.equal(Number(await page.locator('#speed').textContent()),0);
   assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.35)<1e-9);
-  assert.equal((await advance({ly:.55,ms:100,frames:8})).action,'reverse');
+  assert.equal((await advance({ly:.515,ms:100,frames:8})).action,'reverse');
   assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.35)<1e-9);
   await advance({ms:10});
   assert.equal((await log()).at(-1).type,'reset');

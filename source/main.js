@@ -237,7 +237,7 @@ function boot() {
   let padIndex=null;
   const padPanel=createPadPanel(readPad,open=>{
     inspecting=open;
-    clear();
+    clear({keepAxes:true});
   },()=>lecture.frozen);
   const fullscreenButton=document.getElementById('fullscreen-toggle');
   const toggleFullscreen=bindFullscreen(fullscreenButton,document.getElementById('fullscreen-message'));
@@ -302,8 +302,9 @@ function boot() {
     lastOffset=NaN;project();
     drawGauges.resize(gaugeDensity);packChart.resize(gaugeDensity);redraw=true;
   }
-  function clear() {
+  function clear({keepAxes=false}={}) {
     haptics.stop();
+    if(!keepAxes)readPad.resetAxes();
     controls.clear();cruise.reset();steeringCue.reset();redistribution.reset();traction.reset();
     turn.interrupt(true);
     story.interrupt(true);drawStory(story.sample());simPaint=0;

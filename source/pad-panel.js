@@ -1,4 +1,4 @@
-import {decodePad,snapshot,learnBinding,validProfile} from './gamepad.js';
+import {snapshot,learnBinding,validProfile} from './gamepad.js';
 
 // An optional setup view. Only read raw inputs here, never drive the vehicle.
 export function createPadPanel(reader,onToggle,frozen=()=>false){
@@ -31,7 +31,7 @@ export function createPadPanel(reader,onToggle,frozen=()=>false){
     const p=list[slot];
     select(p);
     const mapping=p&&reader.profile(p);
-    const state=p&&decodePad(p,mapping);
+    const state=p&&reader.sample(p);
     const levels=state?[state.up,state.down,Math.max(state.steer,0),Math.max(-state.steer,0)]:[0,0,0,0];
     bars.forEach((el,i)=>{
       const percent=Math.round(levels[i]*100)+'%';

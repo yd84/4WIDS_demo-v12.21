@@ -19,18 +19,18 @@ test('calibrated left Y controls the silent gap, not strength, in either directi
     const state=decodePad(pad,profile);
     h.update({...state,hardware:pad},now+=100);
   }
-  for(const y of [-.1,0,.08,.1])push(y);
+  for(const y of [-.049,0,.03,.049])push(y);
   assert.deepEqual(log,[]);
   for(const sign of [-1,1]){
     for(const fraction of [.25,.5,.75,1]){
-      push(sign*(.1+.9*fraction));
+      push(sign*(.03+.97*fraction));
       assert.ok(log.at(-1).strongMagnitude===.35);
       assert.equal(log.at(-1).strongMagnitude,log.at(-1).weakMagnitude);
     }
   }
   const profile={drive:{axis:1,sign:1,zero:.07},steer:{axis:2,sign:-1,zero:0}};
   for(const sign of [-1,1]){
-    push(.07+sign*(1-sign*.07)*.55,profile);
+    push(.07+sign*(1-sign*.07)*.515,profile);
     assert.ok(log.at(-1).weakMagnitude===.35);
   }
   push(.07,profile);
