@@ -34,6 +34,15 @@ export function bindControls({input, cruise, enabled, resetView, fullscreenButto
     button.classList.toggle('pressed', on);
   });
   const modified = e => e.altKey || e.ctrlKey || e.metaKey;
+  // Capture before shortcuts (including P and F). Driving keys continue
+  // through the usual handler so the very first press can steer or brake.
+  window.addEventListener('keydown', e => {
+    if (!enabled() || e.repeat || e.isComposing || buttons.has(e.key)) return;
+    if (!cruise.wakeSaver()) return;
+    keyboard.add(e.code || e.key);
+    if (!modified(e)) e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
   window.addEventListener('keydown', e => {
     if (!enabled() || e.isComposing) return;
     const code = e.code || e.key;

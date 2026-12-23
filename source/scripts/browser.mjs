@@ -248,7 +248,7 @@ try {
   assert.ok(upper.width<lower.width && upper.width>lower.width*.85);
   assert.ok(Math.abs((symbol.x+lower.x+lower.width)/2 - viewport.width/2)<viewport.width*.004);
   assert.ok(Math.abs((upper.y+lower.y+lower.height)/2 - viewport.height/2)<viewport.height*.005);
-  // Fullscreen is a display change, including while the glass is visible.
+  // The first shortcut only dismisses the saver. A second press works normally.
   const button=page.locator('#fullscreen-toggle');
   const expectFull=async active=>{
     await page.waitForFunction(value=>
@@ -258,7 +258,17 @@ try {
   };
   assert.equal(await button.isVisible(),false);
   await page.keyboard.press('f');
+  assert.equal(await glass.isVisible(),false);
+  assert.equal((await state()).mode,'quiet');
+  assert.equal(await page.evaluate(()=>!!document.fullscreenElement),false);
+  await page.keyboard.press('f');
   await expectFull(true);
+  await tick(1,300000);await tick(1,delay);
+  await page.keyboard.press('p');
+  assert.equal(await glass.isVisible(),false);
+  assert.equal((await state()).mode,'quiet');
+  assert.equal(await page.locator('#pad-panel').isVisible(),false);
+  await tick(1,300000);await tick(1,delay);
   assert.equal(await glass.isVisible(),true);
   assert.equal((await state()).mode,'auto');
   const frozenAt=await state();

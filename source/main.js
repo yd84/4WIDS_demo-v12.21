@@ -235,13 +235,13 @@ function boot() {
   });
   window.addEventListener('pagehide',haptics.stop);
   let padIndex=null;
+  const fullscreenButton=document.getElementById('fullscreen-toggle');
+  const toggleFullscreen=bindFullscreen(fullscreenButton,document.getElementById('fullscreen-message'));
+  const controls=bindControls({input,cruise,enabled:canDrive,resetView:orbit.restore,fullscreenButton,toggleFullscreen});
   const padPanel=createPadPanel(readPad,open=>{
     inspecting=open;
     clear({keepAxes:true});
   },()=>lecture.frozen);
-  const fullscreenButton=document.getElementById('fullscreen-toggle');
-  const toggleFullscreen=bindFullscreen(fullscreenButton,document.getElementById('fullscreen-message'));
-  const controls=bindControls({input,cruise,enabled:canDrive,resetView:orbit.restore,fullscreenButton,toggleFullscreen});
   // If motion preferences change mid-route, restart the independent
   // predictor at the current pose. Do not restart or reseed the planner.
   reduce.addEventListener('change',()=>{
@@ -352,7 +352,10 @@ function boot() {
     requestAnimationFrame(frame);
     if(lost||document.hidden||stageScale<=0){haptics.stop();return;}
     const device=canPoll()?readPad():null;
-    if(device?.freeze){
+    // Consume the waking button before pause, point requests or page changes.
+    // Keep simultaneous, newly applied stick input available for driving.
+    const action=device?.buttonTap&&cruise.wakeSaver(lecture.time(rawTime))?null:device;
+    if(action?.freeze){
       if(!lecture.frozen){
         haptics.stop();
         packChart.freeze(true);
@@ -382,24 +385,24 @@ function boot() {
     let pad=device?.active && !external && !input.keys.size ? device : null;
     if(live){
       cruise.gamepadConnected(device?.unmapped?'unmapped':!!device);
-      if(device?.toggleDashboard||device?.toggleDetails){
-        if(device.toggleDashboard)togglePanel(dashboard,'dashboard-hidden');
-        if(device.toggleDetails)togglePanel(card,'details-hidden');
+      if(action?.toggleDashboard||action?.toggleDetails){
+        if(action.toggleDashboard)togglePanel(dashboard,'dashboard-hidden');
+        if(action.toggleDetails)togglePanel(card,'details-hidden');
         cruise.displayActivity(time);
       }
-      if(device?.demo){
+      if(action?.demo){
         controls.clear();input.release();
         if(device.active)readPad.waitForRelease();
         pad=null;
-        requestDemo(device.demo,time);
-      }else if(device?.glassPage){
+        requestDemo(action.demo,time);
+      }else if(action?.glassPage){
         if(onDemand()){
           cancelRequests();
           cruise.presenting(false,time);
         }
         // An already held accelerator must neither drive behind the glass
         // nor count as a fresh takeover on the next animation frame.
-        cruise.togglePage(device.glassPage,time);
+        cruise.togglePage(action.glassPage,time);
         if(!screen.hidden){
           controls.clear();
           input.release();

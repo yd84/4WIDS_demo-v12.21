@@ -124,6 +124,8 @@ try{
   await init();
   await tap(9);
   assert.ok((await step()).glass);
+  const awake=await tap(1);
+  assert.ok(!awake.glass&&!awake.auto&&!awake.route&&!awake.shot);
   assert.ok((await tap(1)).route);
   await waitFor('limit');
   await take();

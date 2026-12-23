@@ -8,10 +8,9 @@ const pressed=b=>!!b?.pressed||value(b)>.5;
 // from below, are B, Y, X, A. Only rising edges issue presentation commands.
 const B=0,A=1,Y=2,X=3,L=4,R=5,SELECT=8,START=9;
 const displayButtons=[B,A,Y,X,SELECT,START,L,R];
-function displayMask(p){
-  if(p.mapping!=='standard')return 0;
+function buttonMask(p){
   let mask=0;
-  for(const i of displayButtons)if(pressed(p.buttons[i]))mask|=1<<i;
+  for(let i=0;i<p.buttons.length&&i<32;i++)if(pressed(p.buttons[i]))mask|=1<<i;
   return mask;
 }
 function takeoverButton(button,i){
@@ -70,7 +69,7 @@ export function validProfile(p,m){
 
 // The v2 namespace keeps old trigger calibrations out of the dual-stick setup.
 export function createGamepadReader(browser){
-  const profiles=new Map(),heldDisplay=new Map(),motions=new Map();
+  const profiles=new Map(),heldButtons=new Map(),motions=new Map();
   let current=null,blocked=false,reason='';
   function devices(){
     if(typeof browser.getGamepads!=='function'){
@@ -119,19 +118,21 @@ export function createGamepadReader(browser){
     }else motions.delete(p.index);
     return state;
   }
-  function displayPresses(p){
-    const held=displayMask(p),previous=heldDisplay.get(p.index)||0;
-    if(held)heldDisplay.set(p.index,held);
-    else heldDisplay.delete(p.index);
+  function buttonPresses(p){
+    const held=buttonMask(p),previous=heldButtons.get(p.index)||0;
+    if(held)heldButtons.set(p.index,held);
+    else heldButtons.delete(p.index);
     return held&~previous;
   }
   function read(){
-    let best=null,rank=-1,unmapped=false;
+    let best=null,rank=-1,unmapped=false,buttonTap=false;
     const pads=devices();
-    for(const i of heldDisplay.keys())if(!pads.some(p=>p.index===i))heldDisplay.delete(i);
+    for(const i of heldButtons.keys())if(!pads.some(p=>p.index===i))heldButtons.delete(i);
     for(const i of motions.keys())if(!pads.some(p=>p.index===i))motions.delete(i);
     for(const p of pads){
-      const taps=displayPresses(p);
+      const edges=buttonPresses(p);
+      if(edges)buttonTap=true;
+      const taps=p.mapping==='standard'?edges:0;
       const state=sample(p);
       if(!state){unmapped=true;continue;}
       // Do not let an idle controller in slot 0 mask an active second pad.
@@ -147,8 +148,10 @@ export function createGamepadReader(browser){
     current=best?.index??null;
     if(!best){
       blocked=false;
-      return unmapped?{unmapped:true,active:false}:null;
+      return unmapped?{unmapped:true,active:false,buttonTap}:null;
     }
+    // A fresh button can wake the saver while an old stick is still held.
+    best.buttonTap=buttonTap;
     if(blocked){
       blocked=best.active;
       if(blocked)return {...best,active:false,up:0,down:0,steer:0};
@@ -156,14 +159,14 @@ export function createGamepadReader(browser){
     return best;
   }
   return Object.assign(read,{devices,profile,save,sample,identity,reason:()=>reason,
-    disconnect(index){heldDisplay.delete(index);motions.delete(index);},
+    disconnect(index){heldButtons.delete(index);motions.delete(index);},
     resetAxes(){motions.clear();},
     waitForRelease(){
       const pads=devices();
-      heldDisplay.clear();
+      heldButtons.clear();
       blocked=false;
       for(const p of pads){
-        displayPresses(p);
+        buttonPresses(p);
         if(sample(p)?.active)blocked=true;
       }
       current=null;

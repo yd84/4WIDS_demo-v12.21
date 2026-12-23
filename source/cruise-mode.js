@@ -47,6 +47,19 @@ export function createCruiseMode(hint, glass, start, stop, nowMs=()=>performance
     show(interacted ? 'quiet' : 'ready');
   }
 
+  function activity(now = nowMs()) {
+    interacted = true;
+    reset(now);
+  }
+
+  // A saver wake ends cruise even when cruise was already active on entry.
+  // The information page shares the glass but has its own return behaviour.
+  function wakeSaver(now) {
+    if (glass.hidden || glass.dataset.page !== 'saver') return false;
+    activity(now);
+    return true;
+  }
+
   function startDemo(now,request=null) {
     start(request,mode==='auto');
     // The timer only runs while the driving view is visible.
@@ -55,6 +68,7 @@ export function createCruiseMode(hint, glass, start, stop, nowMs=()=>performance
   }
 
   function displayActivity(now) {
+    if (wakeSaver(now)) return;
     if (mode !== 'auto') return reset(now);
     setPage(null);
     screensaverAt = presentation ? Infinity : now + delayMs;
@@ -69,8 +83,11 @@ export function createCruiseMode(hint, glass, start, stop, nowMs=()=>performance
     get active() { return mode === 'auto'; },
     get untouched() { return !interacted && mode !== 'auto'; },
     reset,
+    activity,
+    wakeSaver,
     displayActivity,
     request(kind,now) {
+      if (wakeSaver(now)) return;
       setPage(null);
       presentation='approach';
       startDemo(now,kind);
@@ -81,6 +98,7 @@ export function createCruiseMode(hint, glass, start, stop, nowMs=()=>performance
       show(mode,lastSeconds,true);
     },
     togglePage(page, now) {
+      if (wakeSaver(now)) return;
       if (!glass.hidden && glass.dataset.page === page) return displayActivity(now);
       // Keep the same glass mounted when moving between the two pages.
       if (mode !== 'auto') {
@@ -89,10 +107,6 @@ export function createCruiseMode(hint, glass, start, stop, nowMs=()=>performance
       }
       screensaverAt = Infinity;
       setPage(page, true);
-    },
-    activity(now = nowMs()) {
-      interacted = true;
-      reset(now);
     },
     update(now, held) {
       if (held) {

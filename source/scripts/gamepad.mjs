@@ -223,8 +223,35 @@ try {
   assert.deepEqual(resume.levels,[.5,0,.5,0]);
   await expectPage(null);
   await advance();
-  await clickPad(9);
+  // A wake press consumes every standard button once. Holding it must
+  // neither re-enter the saver nor trigger a shortcut on the next frame.
+  for(let i=0;i<17;i++){
+    assert.equal((await clickPad(9)).mode,'auto');
+    await expectPage('saver');
+    await hold(i);
+    const wake=await advance();
+    assert.equal(wake.mode,'quiet','wake button '+i);
+    assert.deepEqual(wake.levels,zero);
+    await expectPage(null);
+    assert.equal((await advance({frames:3})).mode,'quiet');
+    await hold(i,false);await advance();
+    assert.equal(await page.locator('#stage.dashboard-hidden,#stage.details-hidden').count(),0);
+  }
+  // Old stick deflections still require a release, but a new key can wake.
+  await clickPad(9,{ly:-1});
   await expectPage('saver');
+  const blocked=await clickPad(4,{ly:-1});
+  assert.equal(blocked.mode,'quiet');
+  assert.deepEqual(blocked.levels,zero);
+  await advance();
+  assert.deepEqual((await advance(drive)).levels,[.5,0,.5,0]);
+  await advance();
+  // A new stick deflection works in the very same frame as a wake button.
+  await clickPad(9);
+  const together=await clickPad(1,drive);
+  assert.equal(together.mode,'quiet');
+  assert.deepEqual(together.levels,[.5,0,.5,0]);
+  await advance();
   await clickPad(8);
   await expectPage('info');
   assert.equal((await advance({ms:delay+5000})).mode,'auto');
@@ -232,14 +259,19 @@ try {
   await clickPad(9);
   await expectPage('saver');
   await hold(9);
-  assert.equal((await advance()).mode,'auto');
+  assert.equal((await advance()).mode,'quiet');
   await expectPage(null);
   await hold(9,false);
+  assert.equal((await advance({ms:294999})).mode,'quiet');
+  assert.equal((await advance({ms:1})).mode,'countdown');
+  assert.equal((await advance({ms:5000})).mode,'auto');
   await advance({ms:delay-1});
   await expectPage(null);
   await advance({ms:1});
   await expectPage('saver');
   assert.equal(await glass.getAttribute('data-quick'),null);
+  assert.equal((await clickPad(8)).mode,'quiet');
+  await expectPage(null);
   await clickPad(8);
   await expectPage('info');
   await page.keyboard.down('ArrowUp');
@@ -391,12 +423,18 @@ try {
     await settle();
     assert.deepEqual(await view(),original);
   }
-  // Both toggles work during automatic driving and wake the display without driving.
+  // Shoulder buttons only wake the saver. Their next press still toggles
+  // the panels without interrupting an ordinary, unobscured cruise.
   await startAuto();
   assert.ok((await advance({ms:delay})).frost);
   await hold(4);await hold(5);
   const shown=await advance();
-  assert.equal(shown.mode,'auto');assert.ok(!shown.frost);
+  assert.equal(shown.mode,'quiet');assert.ok(!shown.frost);
+  await hold(4,false);await hold(5,false);await advance();await settle();
+  assert.deepEqual(await view(),original);
+  await startAuto();
+  await hold(4);await hold(5);
+  assert.equal((await advance()).mode,'auto');
   await hold(4,false);await hold(5,false);await advance();await settle();
   assert.ok((await view()).slice(0,2).every(el=>!el.visible));
   assert.deepEqual(await log(),[]);
