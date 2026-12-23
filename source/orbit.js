@@ -4,6 +4,7 @@ const rad = degrees => degrees * Math.PI / 180;
 const clamp = (x,min,max) => Math.max(min,Math.min(x,max));
 const home = { azimuth:.40, elevation:rad(18.8), distance:11.15 };
 const wrapped = x => Math.atan2(Math.sin(x),Math.cos(x));
+const pitchLimit = angle => clamp(angle,rad(15.5),rad(75.7));
 export function createOrbit(canvas, button, enabled, scale, reduced) {
   const view = {...home}, target = {...home};
   let pointer = null, x, y, returning = null, elapsed = 0;
@@ -25,6 +26,13 @@ export function createOrbit(canvas, button, enabled, scale, reduced) {
     if (returning) Object.assign(target,view);
     returning = null;
   }
+  function nudge(horizontal,vertical,dt) {
+    if (!enabled() || !(horizontal || vertical)) return;
+    interrupt();
+    const seconds = dt/Math.hypot(horizontal,vertical);
+    target.azimuth += horizontal*rad(72)*seconds;
+    target.elevation = pitchLimit(target.elevation+vertical*rad(36)*seconds);
+  }
   button.addEventListener('click',restore);
   canvas.addEventListener('dblclick',restore);
   canvas.addEventListener('pointerdown', e => {
@@ -40,7 +48,7 @@ export function createOrbit(canvas, button, enabled, scale, reduced) {
     if (pointer !== e.pointerId || !scale()) return;
     if (!e.buttons && e.pointerType === 'mouse') {release();return;}
     target.azimuth -= (e.clientX-x)/scale()*.007;
-    target.elevation = clamp(target.elevation+(e.clientY-y)/scale()*.005,rad(15.5),rad(75.7));
+    target.elevation = pitchLimit(target.elevation+(e.clientY-y)/scale()*.005);
     x = e.clientX; y = e.clientY;
   });
   for (const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,e=>{
@@ -72,5 +80,5 @@ export function createOrbit(canvas, button, enabled, scale, reduced) {
     if (button.hidden === changed) button.hidden = !changed;
     return view;
   }
-  return {view, target, release, restore, advance};
+  return {view, target, release, restore, nudge, advance};
 }

@@ -98,12 +98,62 @@ test('triggers, D-pad and other buttons can wake but neither drive nor override 
   for(const [i,button] of p.buttons.entries()){
     button.value=1;button.pressed=true;
     p.axes=[1,0,0,-1];
-    assert.deepEqual(decodePad(p),{index:0,steer:0,up:0,down:0,active:![0,1,2,3,4,5,8,9].includes(i)});
+    assert.deepEqual(decodePad(p),{index:0,steer:0,up:0,down:0,active:[6,7,10,11].includes(i)});
     p.axes=[0,-.515,.515,0];
     const s=decodePad(p);
     near(s.up,.5);near(s.down,0);near(s.steer,-.5);
     button.value=0;button.pressed=false;
   }
+});
+
+test('D-pad holds, HOME and optional STAR are display commands independent of the sticks',()=>{
+  const p=make(),read=createGamepadReader({getGamepads:()=>[p]});
+  assert.equal(read().resetView,false);
+  for(const [i,x,y] of [[12,0,1],[13,0,-1],[14,-1,0],[15,1,0]]){
+    p.buttons[i].value=1;
+    for(let frame=0;frame<3;frame++){
+      const s=read();
+      assert.deepEqual([s.orbitX,s.orbitY,s.active,s.buttonTap],[x,y,false,!frame]);
+    }
+    p.buttons[i].value=0;read();
+  }
+  p.buttons[12].value=p.buttons[15].value=1;
+  p.axes=[0,-.515,.515,0];
+  const s=read();
+  assert.deepEqual([s.orbitX,s.orbitY],[1,1]);
+  near(s.up,.5);near(s.steer,-.5);
+  p.axes.fill(0);
+  p.buttons[17]={value:0};
+  for(const [i,command] of [[16,'fullscreen'],[17,'resetView']]){
+    p.buttons[i].value=1;
+    const step=read();
+    assert.equal(step[command],true);
+    assert.equal(step.glassPage,null);
+    assert.equal(step.active,false);
+    assert.equal(read()[command],false);
+    p.buttons[i].value=0;read();
+  }
+  assert.equal(read().orbitX,0);
+  p.buttons[9].value=1;
+  const saver=read();
+  assert.equal(saver.glassPage,'saver');
+  assert.equal(saver.resetView,false);
+});
+
+test('the direction that woke the saver must be released before orbiting',()=>{
+  const a=make(),b=make(1),read=createGamepadReader({getGamepads:()=>[a,b]});
+  read();
+  b.buttons[12].value=1;
+  assert.equal(read(true).buttonTap,true);
+  assert.equal(read().orbitY,0);
+  b.buttons[15].value=1;
+  const s=read();
+  assert.deepEqual([s.index,s.orbitX,s.orbitY],[1,1,0]);
+  b.buttons[12].value=0;read();
+  b.buttons[12].value=1;
+  assert.equal(read().orbitY,1);
+  read.waitForRelease();
+  assert.equal(read().orbitY,0);
 });
 
 test('SN30 Pro face legends map by physical position, once per press, without waking cruise',()=>{

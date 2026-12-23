@@ -1,6 +1,6 @@
 {
   "name": "four-wheel-lab",
-  "version": "12.35.0",
+  "version": "12.36.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,7 @@
     "test:rocks": "node build.mjs && node scripts/rocks.mjs",
     "test:turn": "node build.mjs && node scripts/turn.mjs",
     "test:frequency": "node build.mjs && node scripts/shot-frequency.mjs",
-    "test:gamepad": "node build.mjs && node scripts/gamepad.mjs",
+    "test:gamepad": "node build.mjs && node scripts/gamepad.mjs && node scripts/gamepad-view.mjs",
     "test:presentations": "node build.mjs && node scripts/presentations.mjs",
     "test:displays": "node build.mjs && node scripts/displays.mjs",
     "bench": "node scripts/bench.mjs",

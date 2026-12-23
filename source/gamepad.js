@@ -7,7 +7,13 @@ const pressed=b=>!!b?.pressed||value(b)>.5;
 // Standard Gamepad uses *positions*. SN30 Pro face legends, clockwise
 // from below, are B, Y, X, A. Only rising edges issue presentation commands.
 const B=0,A=1,Y=2,X=3,L=4,R=5,SELECT=8,START=9;
-const displayButtons=[B,A,Y,X,SELECT,START,L,R];
+const UP=12,DOWN=13,LEFT=14,RIGHT=15,HOME=16;
+// STAR is the optional Capture button after the 17 standard positions.
+// XInput may handle Turbo in firmware and provide no such button.
+const STAR=17;
+const arrows=(1<<UP)|(1<<DOWN)|(1<<LEFT)|(1<<RIGHT);
+const suppressDirections=(1<<B)|(1<<START)|(1<<SELECT)|(1<<STAR);
+const displayButtons=[B,A,Y,X,SELECT,START,L,R,UP,DOWN,LEFT,RIGHT,HOME,STAR];
 function buttonMask(p){
   let mask=0;
   for(let i=0;i<p.buttons.length&&i<32;i++)if(pressed(p.buttons[i]))mask|=1<<i;
@@ -69,7 +75,7 @@ export function validProfile(p,m){
 
 // The v2 namespace keeps old trigger calibrations out of the dual-stick setup.
 export function createGamepadReader(browser){
-  const profiles=new Map(),heldButtons=new Map(),motions=new Map();
+  const profiles=new Map(),heldButtons=new Map(),motions=new Map(),ignoredArrows=new Map();
   let current=null,blocked=false,reason='';
   function devices(){
     if(typeof browser.getGamepads!=='function'){
@@ -124,15 +130,25 @@ export function createGamepadReader(browser){
     else heldButtons.delete(p.index);
     return held&~previous;
   }
-  function read(){
+  // A D-pad press used to wake the display stays consumed until that
+  // direction is released. Track this per controller, even when not selected.
+  function directions(p,suppress){
+    const held=p.mapping==='standard'?(heldButtons.get(p.index)||0)&arrows:0;
+    const ignored=suppress?held:held&(ignoredArrows.get(p.index)||0);
+    if(ignored)ignoredArrows.set(p.index,ignored);
+    else ignoredArrows.delete(p.index);
+    return held&~ignored;
+  }
+  function read(suppressView=false){
     let best=null,rank=-1,unmapped=false,buttonTap=false;
     const pads=devices();
-    for(const i of heldButtons.keys())if(!pads.some(p=>p.index===i))heldButtons.delete(i);
+    for(const i of heldButtons.keys())if(!pads.some(p=>p.index===i))read.disconnect(i);
     for(const i of motions.keys())if(!pads.some(p=>p.index===i))motions.delete(i);
     for(const p of pads){
       const edges=buttonPresses(p);
       if(edges)buttonTap=true;
       const taps=p.mapping==='standard'?edges:0;
+      const dpad=directions(p,suppressView||!!(taps&suppressDirections));
       const state=sample(p);
       if(!state){unmapped=true;continue;}
       // Do not let an idle controller in slot 0 mask an active second pad.
@@ -141,8 +157,12 @@ export function createGamepadReader(browser){
       state.toggleDetails=!blocked&&!!(taps&(1<<R));
       state.glassPage=taps&(1<<START)?'saver':taps&(1<<SELECT)?'info':null;
       state.freeze=!!(taps&(1<<B));
+      state.orbitX=Number(!!(dpad&(1<<RIGHT)))-Number(!!(dpad&(1<<LEFT)));
+      state.orbitY=Number(!!(dpad&(1<<UP)))-Number(!!(dpad&(1<<DOWN)));
+      state.fullscreen=!!(taps&(1<<HOME));
+      state.resetView=!!(taps&(1<<STAR));
       state.demo=taps&(1<<Y)?'turn':taps&(1<<X)?'suspension':taps&(1<<A)?'sand':null;
-      const score=(state.freeze?8:state.up||state.down||state.steer?6:state.active?4:taps?2:0)+Number(p.index===current);
+      const score=(state.freeze?10:state.up||state.down||state.steer?8:state.active?6:taps?4:dpad?2:0)+Number(p.index===current);
       if(score>rank){rank=score;best=state;best.hardware=p;}
     }
     current=best?.index??null;
@@ -159,14 +179,16 @@ export function createGamepadReader(browser){
     return best;
   }
   return Object.assign(read,{devices,profile,save,sample,identity,reason:()=>reason,
-    disconnect(index){heldButtons.delete(index);motions.delete(index);},
+    disconnect(index){heldButtons.delete(index);motions.delete(index);ignoredArrows.delete(index);},
     resetAxes(){motions.clear();},
     waitForRelease(){
       const pads=devices();
       heldButtons.clear();
+      ignoredArrows.clear();
       blocked=false;
       for(const p of pads){
         buttonPresses(p);
+        directions(p,true);
         if(sample(p)?.active)blocked=true;
       }
       current=null;

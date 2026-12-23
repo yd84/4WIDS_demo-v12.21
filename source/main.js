@@ -351,7 +351,7 @@ function boot() {
   function frame(rawTime) {
     requestAnimationFrame(frame);
     if(lost||document.hidden||stageScale<=0){haptics.stop();return;}
-    const device=canPoll()?readPad():null;
+    const device=canPoll()?readPad(lecture.frozen||!screen.hidden):null;
     // Consume the waking button before pause, point requests or page changes.
     // Keep simultaneous, newly applied stick input available for driving.
     const action=device?.buttonTap&&cruise.wakeSaver(lecture.time(rawTime))?null:device;
@@ -378,6 +378,16 @@ function boot() {
     redraw=false;
     const dt=prevTime===null ? 0 : Math.min(.125,Math.max(0,(time-prevTime)/1000));
     prevTime=time;
+    if(live&&action&&!action.glassPage){
+      if(action.fullscreen)toggleFullscreen();
+      if(action.resetView||action.orbitX||action.orbitY){
+        // The initial still frame may be cached even if the car hasn't moved.
+        firstStandstill=false;
+        if(action.resetView)orbit.restore();
+        else orbit.nudge(action.orbitX,action.orbitY,dt);
+      }
+      if(action.fullscreen||action.resetView||action.orbitX||action.orbitY)cruise.displayActivity(time);
+    }
     const {azimuth,elevation,distance}=orbit.advance(dt);
     const external=input.frame && time<=input.deadline;
     // A neutral stick never overrides the automatic planner. Preserve the

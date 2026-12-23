@@ -16,7 +16,9 @@ export function bindFullscreen(button, message) {
   }
 
   function unavailable() {
-    message.textContent = active() ? '请按 Esc 退出全屏' : '当前窗口未允许网页全屏，请使用浏览器的全屏命令';
+    message.textContent = active() ? '请按 Esc 退出全屏' :
+      button.hidden ? '当前窗口不支持网页全屏，请使用浏览器的全屏命令' :
+      '浏览器未允许全屏，请按键盘 F 或点击标题栏的全屏按钮';
     message.hidden = false;
     clearTimeout(timer);
     timer = setTimeout(() => { message.hidden = true; }, 3500);
