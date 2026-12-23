@@ -306,13 +306,24 @@ function boot() {
     const external=input.frame && time<=input.deadline;
     // A neutral stick never overrides the automatic planner. Preserve the
     // existing external interface and keyboard priority when devices coexist.
-    const pad=device?.active && !external && !input.keys.size ? device : null;
+    let pad=device?.active && !external && !input.keys.size ? device : null;
     if(live){
       cruise.gamepadConnected(device?.unmapped?'unmapped':!!device);
       if(device?.toggleDashboard||device?.toggleDetails){
         if(device.toggleDashboard)togglePanel(dashboard,'dashboard-hidden');
         if(device.toggleDetails)togglePanel(card,'details-hidden');
         cruise.displayActivity(time);
+      }
+      if(device?.glassPage){
+        // An already held accelerator must neither drive behind the glass
+        // nor count as a fresh takeover on the next animation frame.
+        cruise.togglePage(device.glassPage,time);
+        if(!screen.hidden){
+          controls.clear();
+          input.release();
+          if(device.active)readPad.waitForRelease();
+          pad=null;
+        }
       }
       const activeIndex=pad?.index??null;
       if(activeIndex!==padIndex){

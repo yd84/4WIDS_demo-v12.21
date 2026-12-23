@@ -29,7 +29,7 @@ try{
     };
   });
   const preview=new URL('../dist/turn-preview.html',import.meta.url).href;
-  for(const take of ['keyboard','pad','finish','reduce']){
+  for(const take of ['keyboard','pad','saver','info','finish','reduce']){
     await page.emulateMedia({reducedMotion:take==='reduce'?'reduce':'no-preference'});
     await page.goto(preview);
     const report=await page.evaluate(take=>{
@@ -71,8 +71,18 @@ try{
       continue;
     }
     assert.equal(report.phase,'focus');
+    if(take==='saver'||take==='info'){
+      const state=await page.evaluate(key=>{
+        window.pad.buttons[key].value=1;
+        window.advance(17);
+        const q=s=>document.querySelector(s);
+        return [q('#hint').dataset.mode,q('#screensaver').dataset.page,q('#screensaver').hidden,q('#turn-title').hidden];
+      },take==='saver'?5:4);
+      assert.deepEqual(state,['auto',take,false,true]);
+      continue;
+    }
     if(take==='keyboard')await page.keyboard.down('ArrowUp');
-    else await page.evaluate(()=>{window.pad.buttons[7].value=1;});
+    else await page.evaluate(()=>{window.pad.axes[1]=-1;});
     const state=await page.evaluate(()=>{
       window.advance(17);
       const q=s=>document.querySelector(s);

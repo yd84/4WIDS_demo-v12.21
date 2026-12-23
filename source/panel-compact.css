@@ -212,7 +212,7 @@
 }
 #legend > span button { padding-inline: 1px; }
 #legend > span button:last-of-type { margin-right: 2px; }
-kbd {
+#legend kbd {
   --level: 0;
   --ink: #176ac4;
   --empty: calc((1 - var(--level)) * 100%);
@@ -226,7 +226,7 @@ kbd {
 }
 /* Both layers use the same glyph and alignment, keeping the arrow legible
    as the edge passes through it. No easing or lag on the actual command. */
-kbd::after {
+#legend kbd::after {
   content: attr(data-glyph);
   position: absolute; inset: 0;
   display: grid; place-items: center; pointer-events: none;

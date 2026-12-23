@@ -28,14 +28,33 @@ export function createCruiseMode(hint, glass, start, stop) {
     else message.textContent = '';
   }
 
+  function setPage(page, quick = false) {
+    if (!page && glass.hidden) return;
+    glass.dataset.page = page || '';
+    glass.toggleAttribute('data-quick', quick);
+    glass.setAttribute('aria-hidden', String(page !== 'info'));
+    glass.hidden = !page;
+  }
+
   function reset(now = performance.now()) {
-    if (mode === 'auto') {
-      screensaverAt = Infinity;
-      glass.hidden = true;
-      stop();
-    }
+    screensaverAt = Infinity;
+    setPage(null);
+    if (mode === 'auto') stop();
     idleSince = now;
     show(interacted ? 'quiet' : 'ready');
+  }
+
+  function startDemo(now) {
+    start();
+    // The timer only runs while the driving view is visible.
+    screensaverAt = glass.hidden ? now + delayMs : Infinity;
+    show('auto');
+  }
+
+  function displayActivity(now) {
+    if (mode !== 'auto') return reset(now);
+    setPage(null);
+    screensaverAt = now + delayMs;
   }
 
   return {
@@ -47,11 +66,16 @@ export function createCruiseMode(hint, glass, start, stop) {
     get active() { return mode === 'auto'; },
     get untouched() { return !interacted && mode !== 'auto'; },
     reset,
-    displayActivity(now) {
-      // A change of view wakes the display without cancelling the ongoing run.
-      if (mode !== 'auto') return reset(now);
-      glass.hidden = true;
-      screensaverAt = now + delayMs;
+    displayActivity,
+    togglePage(page, now) {
+      if (!glass.hidden && glass.dataset.page === page) return displayActivity(now);
+      // Keep the same glass mounted when moving between the two pages.
+      if (mode !== 'auto') {
+        if (page === 'saver') startDemo(now);
+        else reset(now);
+      }
+      screensaverAt = Infinity;
+      setPage(page, true);
     },
     activity(now = performance.now()) {
       interacted = true;
@@ -64,17 +88,14 @@ export function createCruiseMode(hint, glass, start, stop) {
       }
       if (mode === 'auto') {
         if (now >= screensaverAt) {
-          glass.hidden = false;
+          setPage('saver');
           screensaverAt = Infinity;
         }
         return;
       }
       const elapsed = now - idleSince;
       if (elapsed >= idleBeforeCruise) {
-        start();
-        // Count only time spent in the running demo, even after a late frame.
-        screensaverAt = now + delayMs;
-        show('auto');
+        startDemo(now);
       } else if (elapsed >= idleBeforeNotice) {
         show('countdown', Math.ceil((idleBeforeCruise - elapsed) / 1000));
       }

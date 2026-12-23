@@ -32,12 +32,36 @@ test('triggers, D-pad and other buttons can wake but neither drive nor override 
   for(const [i,button] of p.buttons.entries()){
     button.value=1;button.pressed=true;
     p.axes=[1,0,0,-1];
-    assert.deepEqual(decodePad(p),{index:0,steer:0,up:0,down:0,active:i!==8&&i!==9});
+    assert.deepEqual(decodePad(p),{index:0,steer:0,up:0,down:0,active:![4,5,8,9].includes(i)});
     p.axes=[0,-.55,.55,0];
     const s=decodePad(p);
     near(s.up,.5);near(s.down,0);near(s.steer,-.5);
     button.value=0;button.pressed=false;
   }
+});
+
+test('L and R select glass pages only on a new press, independently of the triggers and panel buttons',()=>{
+  const p=make(),read=createGamepadReader({getGamepads:()=>[p]});
+  p.buttons[4].pressed=true;
+  const first=read();
+  assert.equal(first.glassPage,'info');
+  assert.equal(first.active,false);
+  for(let i=0;i<50;i++)assert.equal(read().glassPage,null);
+  p.buttons[5].value=1;
+  assert.equal(read().glassPage,'saver');
+  read.waitForRelease();
+  assert.equal(read().glassPage,null);
+  p.buttons[4].pressed=false;
+  p.buttons[5].value=0;
+  assert.equal(read().glassPage,null);
+  p.buttons[6].value=p.buttons[7].value=1;
+  const triggers=read();
+  assert.equal(triggers.active,true);
+  assert.equal(triggers.glassPage,null);
+  p.buttons[5].pressed=true;
+  assert.equal(read().glassPage,'saver');
+  p.mapping='';
+  assert.equal(read().unmapped,true);
 });
 
 test('braking is proportional and uses the existing standstill dwell before reversing',()=>{

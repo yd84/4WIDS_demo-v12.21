@@ -42,3 +42,59 @@
   #screensaver:not([hidden]) .saver-brand{animation:brand-in 1.2s both}
   @keyframes brand-in {0%,25%{opacity:0}100%{opacity:1}}
 }
+
+/* One frost layer, with separate foregrounds for the idle mark and the guide. */
+#screensaver[data-page="info"] .saver-brand,
+#screensaver:not([data-page="info"]) #system-info { display:none; }
+#system-info {
+  --unit:min(1vw,1.6vh);
+  position:absolute;
+  z-index:1;
+  inset:16% 0 10%;
+  margin-inline:auto;
+  width:calc(56 * var(--unit));
+  display:grid;
+  grid-template-rows:auto 1fr auto;
+  color:#243338;
+  text-shadow:0 1px 8px #fffaea85;
+}
+#system-info header, #system-info footer {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+}
+#system-info header {
+  gap:calc(1.05 * var(--unit));
+  padding-bottom:calc(1.6 * var(--unit));
+  border-bottom:1px solid rgb(36 51 56 / 17%);
+}
+#system-info svg { width:calc(3.15 * var(--unit)); }
+#info-title {
+  margin:0;
+  font-size:calc(2.55 * var(--unit));
+  line-height:1.32;
+  font-weight:600;
+  letter-spacing:.035em;
+}
+#system-info footer {
+  gap:calc(.65 * var(--unit));
+  font-size:max(13px,calc(1.22 * var(--unit)));
+  font-weight:500;
+  letter-spacing:.04em;
+  color:#414d4d;
+}
+#system-info kbd {
+  font:inherit;
+  font-size:.94em;
+  line-height:1.35;
+  font-weight:600;
+  padding:.06em .68em;
+  border:1.5px solid currentColor;
+  border-radius:.83em .32em .32em .32em;
+}
+@media(prefers-reduced-motion:no-preference){
+  #screensaver[data-quick]:not([hidden]),
+  #screensaver[data-quick]:not([hidden]) .saver-brand { animation-duration:.42s; }
+  #screensaver[data-page="info"]:not([hidden]) #system-info { animation:guide-in .48s ease-out both; }
+  @keyframes guide-in { from { opacity:0; transform:translateY(5px); } }
+}
