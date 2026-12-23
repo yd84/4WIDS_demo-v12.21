@@ -311,8 +311,6 @@ function boot() {
     const observeSuspension=cruise.active&&live&&!reduce.matches;
     if(reduce.matches)shot.reset(time/1000);
     const glass=!screen.hidden;
-    const driving=live&&!cruise.active&&!glass&&!reduce.matches&&(pad?.up||pad?.down||pad?.steer);
-    const feedbackEnabled=haptics.begin(driving?pad.hardware:null,time);
     if(glass&&story.active)story.interrupt(true);
     if(glass&&turn.active)turn.interrupt(true);
     const canExplain=observeSuspension&&!glass;
@@ -333,7 +331,6 @@ function boot() {
         steeringCue.step(STEP);
         redistribution.step(vehicle,command,STEP);
       }
-      if(feedbackEnabled)haptics.step(vehicle,redistribution.report,STEP);
       packChart.sample(vehicle.packPower,STEP);
       if(observeSuspension){
         // Share only the driver's command. A new fork already includes the
@@ -381,7 +378,9 @@ function boot() {
         left-=chunk;
       }while(left>1e-9);
     }
-    if(feedbackEnabled)haptics.flush(time);
+    // Continue feedback through coasting, until another source takes over.
+    const manual=live&&!cruise.active&&!glass&&!reduce.matches&&!external&&!input.keys.size;
+    haptics.update(manual?device?.hardware:null,!!(pad?.up||pad?.down||pad?.steer),vehicle.speed,time);
     const narration=story.sample();
     sample(rendered,vehicle,previous,alpha);
     rendered.steeringCue=steeringCue.sample((1-alpha)*STEP);

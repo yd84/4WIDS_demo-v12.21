@@ -417,6 +417,6 @@ button:focus-visible { outline: 3px solid #3a82c7; outline-offset: 2px; }
 .pad-bars b {float:right;}
 .pad-bars i {display:block;height:6px;border-radius:4px;background:#dde3e9;margin-top:6px;overflow:hidden;}
 .pad-bars i::before {content:"";display:block;width:var(--fill,0%);height:100%;background:#007d70;}
-.pad-bars div:last-child i::before {background:#c65b0b;}
+.pad-bars div:nth-child(2) i::before {background:#c65b0b;}
 .pad-info {margin:24px 0 16px;color:#174f8b;min-height:1.5em;}
 .pad-sheet footer {padding-top:15px;border-top:1px solid var(--hairline);}

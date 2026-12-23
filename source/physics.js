@@ -11,6 +11,7 @@ import {groundHeight,rocksNear,START_HEADING} from './world.js';
 
 export const DT=1/240, A=.78, B=.66, R=.245, M=88, IZ=31, IW=.16, G=9.81;
 const deg=Math.PI/180;
+export const GOVERNED_SPEED=20/3.6; // m/s
 export const STEER_RATE=2.5, MAX_STEER=70*deg;
 // Unsaturated lateral tire demand for one physics step in the steered wheel frame.
 export function lateralForceDemand(vLong,vLat,arm) {
@@ -180,7 +181,7 @@ export class Vehicle {
     const mz=IZ*3.3*err,fyTotal=M*(this.u*rGoal-1.8*drift);
     this.yawMomentRequest=mz;
     const assist=clamp(.9*(Math.abs(drift)-.12)+.8*(Math.abs(err)-.25),0,1)*smooth((this.speed-.12)/.68);
-    const gf=G*this.p/Math.hypot(1,this.p,this.q),governor=clamp((20/3.6-this.speed)/.9,0,1);
+    const gf=G*this.p/Math.hypot(1,this.p,this.q),governor=clamp((GOVERNED_SPEED-this.speed)/.9,0,1);
     // Both coast and uphill drive must balance the *same* gravity component.
     // The pedal crossfade below already controls the onset of propulsion.
     // Scaling grade compensation with pedal position a second time can

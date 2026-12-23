@@ -15,13 +15,11 @@ try {
     window.requestAnimationFrame=cb=>queue.push(cb);
     const pad=window.fakePad={id:'8BitDo SN30 Pro USB',index:1,mapping:'standard',connected:true,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({value:0}))};
     Object.defineProperty(navigator,'getGamepads',{value:()=>[null,pad]});
-    window.advance=({frames=1,ms=100,x=0,rt=0,lt=0,button=false,connected=true,mapping='standard'})=>{
+    window.advance=({frames=1,ms=100,lx=0,ly=0,rx=0,ry=0,button=false,connected=true,mapping='standard'})=>{
       pad.connected=connected;
       pad.mapping=mapping;
-      pad.axes[0]=x;
+      if(mapping==='standard')pad.axes=[lx,ly,rx,ry];
       pad.buttons[0].pressed=button;
-      pad.buttons[7].value=rt;
-      pad.buttons[6].value=lt;
       for(let i=0;i<frames;i++) {
         t+=ms;
         const callbacks=queue;
@@ -38,9 +36,11 @@ try {
   const advance=(args={})=>page.evaluate(a=>window.advance(a),args);
   const zero=[0,0,0,0];
   await page.goto(new URL(process.env.PI4?'../dist/pi4.html':'../dist/index.html',import.meta.url).href);
-  assert.match((await advance()).hint,/左摇杆/);
-  assert.deepEqual((await advance({frames:2,x:-1,rt:1,mapping:''})).levels,zero);
-  const drift={x:.06,rt:.02,lt:.03};
+  const ready=await advance();
+  assert.match(ready.hint,/左杆.*前进.*制动.*右杆.*转向/);
+  assert.deepEqual((await advance({lx:1,ry:-1})).levels,zero);
+  assert.deepEqual((await advance({frames:1,rx:-1,ly:-1,mapping:''})).levels,zero);
+  const drift={lx:-1,ly:-.08,rx:.06,ry:1};
   assert.equal((await advance({...drift,frames:48})).mode,'countdown');
   const auto=await advance({...drift,frames:49});
   assert.equal(auto.mode,'auto');
@@ -48,31 +48,31 @@ try {
   const delay=Number(await page.locator('#screensaver').getAttribute('data-delay-seconds'))*1000;
   assert.equal((await advance({...drift,ms:delay-1})).frost,false);
   assert.equal((await advance({...drift,ms:1})).frost,true);
-  const drive={x:-.55,rt:.52};
+  const drive={rx:-.55,ly:-.55};
   const manual=await advance(drive);
   assert.equal(manual.frost,false);
   assert.equal(manual.mode,'quiet');
   assert.deepEqual(manual.levels,[.5,0,.5,0]);
   assert.equal((await advance({...drive,frames:102})).mode,'quiet');
-  const brake=await advance({x:.55,rt:.6,lt:.76});
+  const brake=await advance({rx:.55,ly:.775});
   assert.deepEqual(brake.levels,[0,.75,0,.5]);
   assert.equal(brake.action,'brake');
   assert.deepEqual((await advance({...drive,connected:false})).levels,zero);
   assert.deepEqual((await advance()).levels,zero);
   await page.reload();
   await advance();
-  assert.equal((await advance({lt:.52,frames:4})).action,'brake');
-  const reverse=await advance({lt:.52,frames:7});
+  assert.equal((await advance({ly:.55,frames:4})).action,'brake');
+  const reverse=await advance({ly:.55,frames:7});
   assert.equal(reverse.action,'reverse');
   assert.deepEqual(reverse.levels,[0,.5,0,0]);
-  assert.equal((await advance({rt:.52})).action,'brake');
+  assert.equal((await advance({ly:-.55})).action,'brake');
   assert.deepEqual((await advance()).levels,zero);
   await page.keyboard.down('ArrowRight');
   assert.deepEqual((await advance(drive)).levels,[0,0,0,1]);
   await page.keyboard.up('ArrowRight');
   await page.evaluate(()=>window.FourWheelLab.submitInput({valid:true,throttle:.4,brake:0,steer:-.3,direction:1}));
   assert.deepEqual((await advance(drive)).levels,[.4,0,0,.3]);
-  assert.deepEqual((await advance({x:.55,frames:2})).levels,[0,0,0,.5]);
+  assert.deepEqual((await advance({rx:.55,frames:2})).levels,[0,0,0,.5]);
   await advance({frames:101});
   assert.equal((await advance({ms:delay})).frost,true);
   const tap=await advance({button:true});
@@ -99,13 +99,16 @@ try {
     Object.assign(window.fakePad.buttons[i],{value:Number(pressed),pressed});
   },[button,pressed]);
   const axis=(i,v)=>page.evaluate(([i,v])=>{window.fakePad.axes[i]=v},[i,v]);
-  await hold(12);await hold(14);
-  assert.deepEqual((await advance()).levels,[1,0,1,0]);
+  for(const i of [6,7,12,13,14,15]){
+    await hold(i);
+    assert.deepEqual((await advance()).levels,zero);
+    await hold(i,false);
+  }
   await page.keyboard.down('ArrowRight');
-  assert.deepEqual((await advance()).levels,[0,0,0,1]);
+  assert.deepEqual((await advance(drive)).levels,[0,0,0,1]);
   await page.keyboard.up('ArrowRight');
-  assert.deepEqual((await advance()).levels,[1,0,1,0]);
-  await hold(12,false);await hold(14,false);
+  assert.deepEqual((await advance(drive)).levels,[.5,0,.5,0]);
+  await advance();
   const raw=()=>advance({mapping:''});
   const press=k=>page.keyboard.press(k);
   await raw();
@@ -113,22 +116,25 @@ try {
   assert.ok(await page.locator('#pad-panel').isVisible());
   assert.match(await page.locator('.pad-name').textContent(),/未映射/);
   await press('Enter');
-  await axis(2,1);await press('Enter');
-  await axis(2,0);await hold(4);await press('Enter');
-  await hold(4,false);await hold(5);await press('Enter');
+  assert.match(await page.locator('.pad-info').textContent(),/1\/2.*左摇杆/);
+  await hold(7);await press('Enter');await hold(7,false);
+  assert.match(await page.locator('.pad-info').textContent(),/未识别/);
+  await axis(3,1);await press('Enter');
+  assert.match(await page.locator('.pad-info').textContent(),/2\/2.*右摇杆/);
+  await axis(3,0);await axis(0,1);await press('Enter');
   assert.match(await page.locator('.pad-info').textContent(),/已保存/);
   assert.deepEqual((await raw()).levels,zero);
-  await hold(5,false);await axis(2,.55);await hold(4);
+  await axis(0,.55);await axis(3,1);
   await raw();
-  assert.deepEqual(await page.locator('.pad-bars b').allTextContents(),['50%','0%','100%','0%']);
+  assert.deepEqual(await page.locator('.pad-bars b').allTextContents(),['100%','0%','50%','0%']);
   if(process.env.PAD_SCREEN)await page.screenshot({path:process.env.PAD_SCREEN});
   await press('p');
   assert.deepEqual((await raw()).levels,zero);
-  await hold(4,false);await axis(2,0);await raw();
-  await hold(4);await axis(2,.55);
+  await axis(3,0);await axis(0,0);await raw();
+  await axis(3,1);await axis(0,.55);
   assert.deepEqual((await raw()).levels,[1,0,.5,0]);
   await page.reload();
-  await raw();await hold(5);
+  await raw();await axis(3,-1);
   assert.equal((await raw()).action,'brake');
   await press('p');await press('r');await press('p');
   assert.deepEqual((await raw()).levels,zero);
@@ -160,12 +166,12 @@ try {
   const firstPulse=async()=>{
     await connect();
     await page.evaluate(()=>{
-      for(let i=0;i<35&&!window.rumble.length;i++)window.advance({rt:1,ms:50});
+      for(let i=0;i<35&&!window.rumble.length;i++)window.advance({ly:-1,ms:50});
     });
     const events=await log();
     assert.equal(events.length,1);
     assert.equal(events[0].type,'dual-rumble');
-    assert.equal(events[0].duration,58);
+    assert.ok(events[0].duration>80&&events[0].duration<=250);
   };
   await connect();
   await advance({frames:196});
@@ -174,22 +180,40 @@ try {
   assert.deepEqual(await log(),[]);
   await connect();
   await page.keyboard.down('ArrowUp');
-  await advance({frames:46,rt:1});
+  await advance({frames:46,ly:-1});
   await page.keyboard.up('ArrowUp');
   assert.deepEqual(await log(),[]);
   await connect();
-  await advance({frames:160,rt:1,ms:50});
+  await advance({frames:160,ly:-1,ms:50});
   const effects=await log();
-  assert.ok(effects.length>=5&&effects.some(e=>e.strongMagnitude>.38));
-  for(let i=1;i<effects.length;i++)assert.ok(effects[i].at-effects[i-1].at>=175);
-  for(const stop of ['release','disconnect','keyboard','bridge','blur','panel','pause']){
+  assert.ok(effects.length>40&&effects.some(e=>e.strongMagnitude>.38));
+  for(const [i,e] of effects.entries()){
+    assert.equal(e.strongMagnitude,e.weakMagnitude);
+    assert.ok(e.strongMagnitude>0&&e.strongMagnitude<=1);
+    if(i)assert.ok(e.at-effects[i-1].at>=80&&e.at-effects[i-1].at<effects[i-1].duration);
+  }
+  // Compare sampled vibration with the actual HUD, including coasting and braking.
+  for(const ly of [0,0,0,.55,.55,.55]){
+    await advance({ms:100,ly});
+    const kmh=Number(await page.locator('#speed').textContent());
+    const last=(await log()).at(-1);
+    assert.equal(last.type,'dual-rumble');
+    assert.ok(Math.abs(last.strongMagnitude-Math.min(1,kmh/20))<.009);
+  }
+  await connect();
+  await advance({rx:-1,frames:5});
+  assert.deepEqual(await log(),[]);
+  await advance({ly:1,ms:100,frames:11});
+  assert.ok((await log()).some(e=>e.type==='dual-rumble'));
+  await advance({ms:100,frames:96});
+  assert.equal((await log()).at(-1).type,'reset');
+  for(const stop of ['disconnect','keyboard','bridge','blur','panel','pause']){
     await firstPulse();
-    if(stop==='release')await advance({ms:10});
     if(stop==='disconnect')await advance({connected:false,ms:10});
-    if(stop==='keyboard'){await page.keyboard.down('ArrowLeft');await advance({rt:1,ms:10});await page.keyboard.up('ArrowLeft');}
+    if(stop==='keyboard'){await page.keyboard.down('ArrowLeft');await advance({ly:-1,ms:10});await page.keyboard.up('ArrowLeft');}
     if(stop==='bridge'){
       await page.evaluate(()=>window.FourWheelLab.submitInput({valid:true,throttle:1,brake:0,steer:0,direction:1}));
-      await advance({rt:1,ms:10});
+      await advance({ly:-1,ms:10});
     }
     if(stop==='blur')await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
     if(stop==='panel')await press('p');
@@ -198,8 +222,8 @@ try {
   }
   await page.emulateMedia({reducedMotion:'reduce'});
   await connect();
-  await advance({rt:1,frames:50});
+  await advance({ly:-1,frames:50});
   assert.deepEqual(await log(),[]);
   assert.deepEqual(errors,[]);
-  console.log('Gamepad simulation passed: standard XInput, D-pad, raw calibration, reload/reset, drift, takeover, disconnect, reverse, keyboard, bridge priority, haptic pulses and cancellation.');
+  console.log('Gamepad simulation passed: dual-stick XInput, inactive axes, legacy buttons, raw calibration, reload/reset, drift, takeover, disconnect, reverse, keyboard, bridge priority, proportional speed, coasting and cancellation.');
 } finally { await browser.close(); }

@@ -24,7 +24,7 @@ export function createCruiseMode(hint, glass, start, stop) {
     else if (gamepad==='unmapped' && (mode==='auto'||mode==='ready'))
       message.textContent='手柄待校准 · 按 P 设置 · 方向键可用';
     else if (mode === 'auto') message.textContent = gamepad ? '智能演示中 · 操作手柄接管' : '智能演示中 · 按任意键接管';
-    else if (mode === 'ready') message.textContent = gamepad ? '左摇杆转向 · R2 / RT 前进 · L2 / LT 制动或倒车' : '↑ 前进 · 拖动旋转 · 滚轮缩放';
+    else if (mode === 'ready') message.textContent = gamepad ? '左杆 ↑ 前进 ↓ 制动或倒车 · 右杆 ← → 转向' : '↑ 前进 · 拖动旋转 · 滚轮缩放';
     else message.textContent = '';
   }
 

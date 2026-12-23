@@ -2,87 +2,113 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {decodePad,createGamepadReader,learnBinding,snapshot,validProfile} from '../gamepad.js';
 import {DriverInput} from '../input.js';
+
 function make(index=0,mapping='standard'){
   return {index,id:'8BitDo SN30 Pro USB',mapping,connected:true,axes:[0,0,0,0],
     buttons:Array.from({length:17},()=>({pressed:false,value:0}))};
 }
-function push(p,i,v=1){p.buttons[i]={value:v,pressed:v>.5};}
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-10,a+' ≠ '+b);
 
-test('SN30 Pro USB accepts buttons, analogue triggers, D-pad and generic XInput names',()=>{
+test('only left Y and right X drive, with independent linear travel and centre dead zones',()=>{
   const p=make();
   assert.equal(decodePad(p).active,false);
-  p.axes[0]=-.55;push(p,7);
-  assert.ok(Math.abs(decodePad(p).steer-.5)<1e-12);
-  assert.equal(decodePad(p).up,1);
+  p.axes=[1,-.1,.1,-1];
+  assert.equal(decodePad(p).active,false);
   p.id='Xbox 360 Controller (XInput STANDARD GAMEPAD)';
-  push(p,7,.52);push(p,6,.28);
-  const cmd=new DriverInput().read(2,.01,0,decodePad(p));
-  assert.ok(Math.abs(cmd.brake-.25)<1e-12&&cmd.throttle===0);
-  push(p,15);push(p,12);
-  assert.equal(decodePad(p).steer,-1);
-  assert.equal(decodePad(p).up,1);
-  push(p,14);push(p,13);
-  assert.equal(decodePad(p).steer,0);
-  assert.equal(decodePad(p).down,1);
-  p.axes[0]=0;push(p,7,0);push(p,6,0);push(p,12,0);push(p,14,0);push(p,15,0);
-  const input=new DriverInput();
-  assert.equal(input.read(0,.47,0,decodePad(p)).brake,1);
-  assert.equal(input.read(0,.02,0,decodePad(p)).direction,-1);
+  for(const drive of [-1,-.75,-.5,-.15,0,.15,.5,.75,1]){
+    for(const steer of [-1,-.25,0,.25,1]){
+      const deflect=x=>x===0?0:-Math.sign(x)*(.1+.9*Math.abs(x));
+      p.axes=[-1,deflect(drive),deflect(steer),1];
+      const s=decodePad(p);
+      near(s.up,Math.max(0,drive));near(s.down,Math.max(0,-drive));near(s.steer,steer);
+      assert.equal(s.active,!!(drive||steer));
+      assert.ok(!(s.up&&s.down));
+    }
+  }
+});
+
+test('triggers, D-pad and other buttons can wake but neither drive nor override the sticks',()=>{
+  const p=make();
+  for(const button of p.buttons){
+    button.value=1;button.pressed=true;
+    p.axes=[1,0,0,-1];
+    assert.deepEqual(decodePad(p),{index:0,steer:0,up:0,down:0,active:true});
+    p.axes=[0,-.55,.55,0];
+    const s=decodePad(p);
+    near(s.up,.5);near(s.down,0);near(s.steer,-.5);
+    button.value=0;button.pressed=false;
+  }
+});
+
+test('braking is proportional and uses the existing standstill dwell before reversing',()=>{
+  const input=new DriverInput(),p=make();
+  p.axes[1]=.55;
+  const brake=decodePad(p);
+  near(input.read(1,.6,0,brake).brake,.5);
+  near(input.read(0,.47,0,brake).brake,.5);
+  const reverse=input.read(0,.02,0,brake);
+  near(reverse.throttle,.5);
+  assert.equal(reverse.direction,-1);
+  p.axes[1]=-.325;
+  near(input.read(-1,.01,0,decodePad(p)).brake,.25);
+  near(input.read(0,.01,0,brake).brake,.5);
 });
 
 test('active device wins over idle slot, without adding commands from another controller',()=>{
   const a=make(0),b=make(2);
   const read=createGamepadReader({getGamepads:()=>[a,null,b]});
   assert.equal(read().index,0);
-  push(b,7);
+  b.axes[1]=-1;
   assert.equal(read().index,2);
-  a.axes[0]=1;
+  a.axes[2]=1;
   assert.equal(read().steer,0);
   b.connected=false;
   assert.equal(read().index,0);
   assert.equal(read().up,0);
   read.waitForRelease();
   assert.equal(read().active,false);
-  a.axes[0]=0;read();push(a,7);
+  a.axes[2]=0;read();a.axes[1]=-1;
   assert.equal(read().up,1);
 });
 
-test('unknown layouts stay neutral until calibrated, including inverted stick and signed split triggers',()=>{
+test('raw devices learn two centred, independent, polarised axes and reject old trigger profiles',()=>{
   const p=make(0,'');
-  p.axes.push(-1,1);
+  p.axes=[.06,0,-1,-.04];
   const read=createGamepadReader({getGamepads:()=>[p]});
   const rest=snapshot(p);
-  p.axes[2]=1;
+  p.axes[3]=1;
   assert.equal(read().active,false);
-  const steer=learnBinding(rest,snapshot(p),true);
-  p.axes[2]=0;p.axes[4]=1;
-  const up=learnBinding(rest,snapshot(p));
-  p.axes[4]=-1;p.axes[5]=-1;
-  const down=learnBinding(rest,snapshot(p));
-  assert.ok(!validProfile(p,{steer,up,down:up}));
-  assert.ok(!validProfile(p,{steer,up,down:{axis:40,zero:0,sign:1}}));
-  assert.equal(read.save(p,{steer,up,down}),false); // no localStorage in this test
-  assert.equal(read().down,1);
-  p.axes[5]=1;p.axes[4]=.04;p.axes[2]=-.55;
-  assert.ok(Math.abs(read().up-.5)<1e-10&&Math.abs(read().steer+.5)<1e-10);
-  const both={steer,up:{axis:1,zero:0,sign:1},down:{axis:1,zero:0,sign:-1}};
-  assert.ok(validProfile(p,both));
-  p.axes[1]=-1;
-  assert.equal(decodePad(p,both).down,1);
-  assert.equal(decodePad(p,both).up,0);
+  const drive=learnBinding(rest,snapshot(p));
+  p.axes[3]=-.04;p.axes[0]=1;
+  const steer=learnBinding(rest,snapshot(p));
+  assert.ok(!validProfile(p,{steer,drive:steer}));
+  assert.ok(!validProfile(p,{steer,drive:{axis:40,zero:0,sign:1}}));
+  assert.ok(!validProfile(p,{steer,up:{button:7},down:{button:6}}));
+  assert.equal(read.save(p,{steer,drive}),false); // no localStorage in this test
+  assert.equal(read().steer,1);
+  p.axes[0]=.06-1.06*.55;p.axes[3]=-.04+1.04*.55;
+  near(read().up,.5);near(read().steer,-.5);
+  p.axes[3]=-1;
+  assert.equal(read().up,0);assert.equal(read().down,1);
   p.id='Unknown pad';
   assert.equal(read().unmapped,true);
+  p.mapping='standard';
+  assert.ok(!validProfile(p,{steer,drive}));
 });
 
 test('absent API, denied access, missing axes and ambiguous bindings never issue drive commands',()=>{
-  for(const browser of [{},{getGamepads(){throw new Error('denied');}}]){
+  for(const browser of [{},{getGamepads(){throw Error('denied');}}]){
     const read=createGamepadReader(browser);
     assert.equal(read(),null);
     assert.ok(read.reason());
   }
   const p=make(),neutral=snapshot(p);
   p.axes[1]=p.axes[0]=1;
-  assert.equal(learnBinding(neutral,snapshot(p),true),null);
+  assert.equal(learnBinding(neutral,snapshot(p)),null);
+  p.axes[0]=0;p.buttons[7].value=1;
+  assert.equal(learnBinding(neutral,snapshot(p)),null);
+  p.axes[2]=NaN;
+  assert.equal(decodePad(p),null);
   p.axes=[];
   assert.equal(decodePad(p),null);
   p.connected=false;

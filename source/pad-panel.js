@@ -10,7 +10,7 @@ export function createPadPanel(reader,onToggle){
   panel.innerHTML=`<div class="pad-sheet">
     <header><strong>手柄检测</strong><span>已暂停驾驶</span></header>
     <p class="pad-name"></p>
-    <div class="pad-bars">${['左转','右转','R2 前进','L2 制动'].map(n=>
+    <div class="pad-bars">${['左杆 ↑ 前进','左杆 ↓ 制动 / 倒车','右杆 ← 左转','右杆 → 右转'].map(n=>
       '<div><span>'+n+'</span><b>0%</b><i></i></div>').join('')}</div>
     <p class="pad-info" role="status"></p><footer></footer></div>`;
   document.body.append(panel);
@@ -18,7 +18,7 @@ export function createPadPanel(reader,onToggle){
   const foot=panel.querySelector('footer'),bars=Array.from(panel.querySelectorAll('.pad-bars div'));
   const set=(el,text)=>{if(el.textContent!==text)el.textContent=text;};
   let slot=0,selected='',setup=null,notice='',lastDraw=-Infinity;
-  const steps=['左摇杆推到最左','按住 R2','按住 L2'];
+  const steps=['左摇杆向上推到底','右摇杆向左推到底'];
   function select(p){
     const next=p?p.index+' '+reader.identity(p):'';
     if(next!==selected){selected=next;setup=null;notice='';}
@@ -32,7 +32,7 @@ export function createPadPanel(reader,onToggle){
     select(p);
     const mapping=p&&reader.profile(p);
     const state=p&&decodePad(p,mapping);
-    const levels=state?[Math.max(state.steer,0),Math.max(-state.steer,0),state.up,state.down]:[0,0,0,0];
+    const levels=state?[state.up,state.down,Math.max(state.steer,0),Math.max(-state.steer,0)]:[0,0,0,0];
     bars.forEach((el,i)=>{
       const percent=Math.round(levels[i]*100)+'%';
       if(el.children[1].textContent===percent)return;
@@ -41,8 +41,8 @@ export function createPadPanel(reader,onToggle){
     });
     set(name,p?(p.id||'USB 手柄')+'  ·  '+(mapping?'已校准':state?'标准映射':'未映射'):'等待手柄连接');
     const help=!p?reader.reason()||'插入 USB 手柄，按一下任意按键，再松开。'
-      :setup? (setup.step+1)+'/3　'+steps[setup.step]+'，同时按 Enter 确认。'
-      :state?'试推左摇杆，依次按 R2、L2，检查上方响应。':'请松开所有按键，让摇杆回中，再按 Enter 校准。';
+      :setup? (setup.step+1)+'/'+steps.length+'　'+steps[setup.step]+'，同时按 Enter 确认。'
+      :state?'左杆上下、右杆左右分别试推，回中时四项应为零。':'请松开所有按键，让摇杆回中，再按 Enter 校准。';
     set(info,notice||help);
     set(foot,(p?(setup?'Esc 取消':'Enter 校准　R 恢复默认')+(list.length>1?'　Tab 换手柄':'')+'　':'')+'P 返回演示');
   }
@@ -60,14 +60,14 @@ export function createPadPanel(reader,onToggle){
       setup={rest:pose,step:0,map:{}};return;
     }
     const {rest,step,map}=setup;
-    const binding=learnBinding(rest,pose,step===0);
+    const binding=learnBinding(rest,pose);
     if(!binding){
       notice='未识别。请只做一个动作，'+steps[step]+'并按 Enter。';return;
     }
-    map[['steer','up','down'][step]]=binding;
-    if(++setup.step<3)return;
+    map[step===0?'drive':'steer']=binding;
+    if(++setup.step<steps.length)return;
     setup=null;
-    if(!validProfile(p,map)){notice='输入重复或冲突。请松开手柄，按 Enter 重新校准。';return;}
+    if(!validProfile(p,map)){notice='摇杆方向不匹配。请让双杆回中，按 Enter 重新校准。';return;}
     notice=reader.save(p,map)?'校准已保存。松开手柄后按 P 返回。':'已校准，仅本次打开有效。松开手柄后按 P 返回。';
   }
   window.addEventListener('keydown',e=>{
