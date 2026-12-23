@@ -106,10 +106,10 @@ test('triggers, D-pad and other buttons can wake but neither drive nor override 
   }
 });
 
-test('D-pad holds, HOME and optional STAR are display commands independent of the sticks',()=>{
+test('D-pad holds, Down reset and HOME are display commands independent of the sticks',()=>{
   const p=make(),read=createGamepadReader({getGamepads:()=>[p]});
   assert.equal(read().resetView,false);
-  for(const [i,x,y] of [[12,0,1],[13,0,-1],[14,-1,0],[15,1,0]]){
+  for(const [i,x,y] of [[12,0,1],[14,-1,0],[15,1,0]]){
     p.buttons[i].value=1;
     for(let frame=0;frame<3;frame++){
       const s=read();
@@ -123,8 +123,7 @@ test('D-pad holds, HOME and optional STAR are display commands independent of th
   assert.deepEqual([s.orbitX,s.orbitY],[1,1]);
   near(s.up,.5);near(s.steer,-.5);
   p.axes.fill(0);
-  p.buttons[17]={value:0};
-  for(const [i,command] of [[16,'fullscreen'],[17,'resetView']]){
+  for(const [i,command] of [[16,'fullscreen'],[13,'resetView']]){
     p.buttons[i].value=1;
     const step=read();
     assert.equal(step[command],true);
@@ -138,6 +137,32 @@ test('D-pad holds, HOME and optional STAR are display commands independent of th
   const saver=read();
   assert.equal(saver.glassPage,'saver');
   assert.equal(saver.resetView,false);
+});
+
+test('Down resets once per press and suppresses diagonals without affecting either stick',()=>{
+  const p=make(),read=createGamepadReader({getGamepads:()=>[p]});
+  p.axes=[0,-.515,.515,0];
+  for(const direction of [14,15]){
+    p.buttons[13].pressed=true;
+    for(let frame=0;frame<20;frame++){
+      if(frame===2)p.buttons[direction].pressed=true;
+      const s=read();
+      assert.equal(s.resetView,frame===0);
+      assert.deepEqual([s.orbitX,s.orbitY],[0,0]);
+      near(s.up,.5);near(s.steer,-.5);
+    }
+    p.buttons[13].pressed=false;
+    assert.equal(read().orbitX,0);
+    p.buttons[direction].pressed=false;read();
+    p.buttons[direction].pressed=true;
+    assert.equal(read().orbitX,direction===14?-1:1);
+    p.buttons[direction].pressed=false;read();
+  }
+  p.axes.fill(0);
+  p.buttons[17]={value:1};
+  const star=read();
+  assert.equal(star.resetView,false);
+  assert.equal(star.active,false);
 });
 
 test('the direction that woke the saver must be released before orbiting',()=>{

@@ -14,7 +14,7 @@ try{
       Object.defineProperty(performance,'now',{value:()=>t});
       window.requestAnimationFrame=cb=>queue.push(cb);
       const pad=window.pad={id:'8BitDo SN30 Pro USB',index:0,mapping:'standard',connected:true,
-        axes:[0,0,0,0],buttons:Array.from({length:18},()=>({value:0}))};
+        axes:[0,0,0,0],buttons:Array.from({length:17},()=>({value:0}))};
       Object.defineProperty(navigator,'getGamepads',{value:()=>[pad]});
       window.__THREE_DEVTOOLS__=new EventTarget();
       window.__THREE_DEVTOOLS__.addEventListener('observe',e=>{
@@ -55,14 +55,13 @@ try{
     assert.ok(up.pitch>home.pitch+.2);
     const right=await step([15],4);
     assert.ok(right.yaw>up.yaw+.2);
-    const down=await step([13],3);
-    assert.ok(down.pitch<right.pitch-.05);
-    assert.deepEqual(down.drive,[0,0,0,0]);
     const settled=await step([],10),still=await step([],8);
     near(settled.yaw,still.yaw);near(settled.pitch,still.pitch);
-    const mid=await step([17],6);
+    const mid=await step([13],6);
+    assert.deepEqual(mid.drive,[0,0,0,0]);
+    assert.ok(mid.pitch<still.pitch&&mid.pitch>home.pitch);
     assert.ok(mid.yaw>still.yaw&&mid.yaw<home.yaw);
-    const reset=await step([17],10);
+    const reset=await step([13],10);
     near(reset.pitch,home.pitch);near(reset.yaw,home.yaw);
     assert.ok(!reset.glass&&!reset.reset);
     await step();
@@ -90,22 +89,36 @@ try{
     assert.ok(!wake.glass&&!wake.reset&&wake.mode==='quiet');
     near(wake.pitch,home.pitch);
     await step();
+    await step([14],6);
+    const before=await step([],10);
+    assert.ok((await step([9])).glass);
+    await step();
+    const resumed=await step([13],16);
+    assert.ok(!resumed.glass&&resumed.reset&&resumed.mode==='quiet');
+    near(resumed.yaw,before.yaw);
+    await step();
+    await step([13]);
+    near((await step([],15)).yaw,home.yaw);
     assert.equal((await step([],1,300000)).mode,'auto');
     const cruise=await step([12,15],6);
     assert.equal(cruise.mode,'auto');
     assert.ok(cruise.yaw>home.yaw&&cruise.pitch>home.pitch);
-    assert.equal((await step([17],14)).mode,'auto');
-    await page.evaluate(()=>window.pad.buttons.pop());
+    const centered=await step([13],14);
+    assert.equal(centered.mode,'auto');
+    near(centered.yaw,home.yaw);near(centered.pitch,home.pitch);
     const drive=await step([14],5,50,.515);
     assert.equal(drive.mode,'quiet');
     near(drive.drive[0],.5);
     assert.ok(drive.yaw<home.yaw);
+    const drivingReset=await step([13],14,50,.515);
+    near(drivingReset.drive[0],.5);near(drivingReset.yaw,home.yaw);
+    await step([15],4);
     await step();
     await page.keyboard.press('Home');
     const restored=await step([],15);
     near(restored.pitch,home.pitch);near(restored.yaw,home.yaw);
     assert.deepEqual(errors,[]);
-    console.log('PASS',file.href,'D-pad, STAR, START, HOME enter/exit/denied, saver, cruise and 17-button fallback');
+    console.log('PASS',file.href,'Down tap and hold, Up/Left/Right, START, HOME, wake-only press, cruise and driving');
     await page.close();
   }
 }finally{await browser.close();}

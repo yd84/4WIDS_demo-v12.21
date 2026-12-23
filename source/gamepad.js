@@ -8,11 +8,10 @@ const pressed=b=>!!b?.pressed||value(b)>.5;
 // from below, are B, Y, X, A. Only rising edges issue presentation commands.
 const B=0,A=1,Y=2,X=3,L=4,R=5,SELECT=8,START=9;
 const UP=12,DOWN=13,LEFT=14,RIGHT=15,HOME=16;
-// STAR is the optional Capture button after the 17 standard positions.
-// XInput may handle Turbo in firmware and provide no such button.
+// If a driver exposes STAR, keep it neutral during cruise.
 const STAR=17;
-const arrows=(1<<UP)|(1<<DOWN)|(1<<LEFT)|(1<<RIGHT);
-const suppressDirections=(1<<B)|(1<<START)|(1<<SELECT)|(1<<STAR);
+const arrows=(1<<UP)|(1<<LEFT)|(1<<RIGHT);
+const suppressDirections=(1<<B)|(1<<START)|(1<<SELECT);
 const displayButtons=[B,A,Y,X,SELECT,START,L,R,UP,DOWN,LEFT,RIGHT,HOME,STAR];
 function buttonMask(p){
   let mask=0;
@@ -133,8 +132,10 @@ export function createGamepadReader(browser){
   // A D-pad press used to wake the display stays consumed until that
   // direction is released. Track this per controller, even when not selected.
   function directions(p,suppress){
-    const held=p.mapping==='standard'?(heldButtons.get(p.index)||0)&arrows:0;
-    const ignored=suppress?held:held&(ignoredArrows.get(p.index)||0);
+    const buttons=p.mapping==='standard'?(heldButtons.get(p.index)||0):0;
+    const held=buttons&arrows;
+    // A diagonal while pressing Down must not interrupt the return animation.
+    const ignored=(suppress||(buttons&(1<<DOWN)))?held:held&(ignoredArrows.get(p.index)||0);
     if(ignored)ignoredArrows.set(p.index,ignored);
     else ignoredArrows.delete(p.index);
     return held&~ignored;
@@ -158,9 +159,9 @@ export function createGamepadReader(browser){
       state.glassPage=taps&(1<<START)?'saver':taps&(1<<SELECT)?'info':null;
       state.freeze=!!(taps&(1<<B));
       state.orbitX=Number(!!(dpad&(1<<RIGHT)))-Number(!!(dpad&(1<<LEFT)));
-      state.orbitY=Number(!!(dpad&(1<<UP)))-Number(!!(dpad&(1<<DOWN)));
+      state.orbitY=Number(!!(dpad&(1<<UP)));
       state.fullscreen=!!(taps&(1<<HOME));
-      state.resetView=!!(taps&(1<<STAR));
+      state.resetView=!!(taps&(1<<DOWN));
       state.demo=taps&(1<<Y)?'turn':taps&(1<<X)?'suspension':taps&(1<<A)?'sand':null;
       const score=(state.freeze?10:state.up||state.down||state.steer?8:state.active?6:taps?4:dpad?2:0)+Number(p.index===current);
       if(score>rank){rank=score;best=state;best.hardware=p;}
