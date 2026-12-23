@@ -72,7 +72,7 @@ try{
     }
     assert.equal(report.phase,'focus');
     if(take==='keyboard')await page.keyboard.down('ArrowUp');
-    else await page.evaluate(()=>{window.pad.axes[1]=-1;});
+    else await page.evaluate(()=>{window.pad.buttons[7].value=1;});
     const state=await page.evaluate(()=>{
       window.advance(17);
       const q=s=>document.querySelector(s);
