@@ -4,6 +4,17 @@ const finite=Number.isFinite;
 const deadZone=.10;
 const value=b=>finite(b?.value)?b.value:Number(!!b?.pressed);
 const pressed=b=>!!b?.pressed||value(b)>.5;
+// Standard Gamepad layout: centre-left SELECT and centre-right START.
+// Keep these display buttons separate from driving and cruise takeover.
+const SELECT=8,START=9;
+function panelButtons(p){
+  return p.mapping==='standard'
+    ? (pressed(p.buttons[SELECT])?1:0)|(pressed(p.buttons[START])?2:0)
+    : 0;
+}
+function takeoverButton(button,i){
+  return i!==SELECT&&i!==START&&pressed(button);
+}
 const identity=p=>JSON.stringify([p.id||'',p.mapping,p.axes.length,p.buttons.length]);
 const standard={drive:{axis:1,zero:0,sign:-1},steer:{axis:2,zero:0,sign:-1}};
 
@@ -23,9 +34,9 @@ export function decodePad(p,profile){
   if(!profile||!profile.drive||!profile.steer)return null;
   const drive=stick(p,profile.drive),steer=stick(p,profile.steer);
   if(!finite(drive)||!finite(steer))return null;
-  // Buttons retain their wake/takeover function only.
+  const wake=p.mapping==='standard'?takeoverButton:pressed;
   return {index:p.index,steer,up:Math.max(0,drive),down:Math.max(0,-drive),
-    active:!!(drive||steer||p.buttons.some(pressed))};
+    active:!!(drive||steer||p.buttons.some(wake))};
 }
 
 export function snapshot(p){
@@ -52,7 +63,7 @@ export function validProfile(p,m){
 
 // The v2 namespace keeps old trigger calibrations out of the dual-stick setup.
 export function createGamepadReader(browser){
-  const profiles=new Map();
+  const profiles=new Map(),heldPanels=new Map();
   let current=null,blocked=false,reason='';
   function devices(){
     if(typeof browser.getGamepads!=='function'){
@@ -86,14 +97,25 @@ export function createGamepadReader(browser){
       return true;
     }catch{return false;}
   }
+  function panelPresses(p){
+    const held=panelButtons(p),previous=heldPanels.get(p.index)||0;
+    if(held)heldPanels.set(p.index,held);
+    else heldPanels.delete(p.index);
+    return held&~previous;
+  }
   function read(){
     let best=null,rank=-1,unmapped=false;
-    for(const p of devices()){
+    const pads=devices();
+    for(const i of heldPanels.keys())if(!pads.some(p=>p.index===i))heldPanels.delete(i);
+    for(const p of pads){
+      const taps=panelPresses(p);
       const state=decodePad(p,profile(p));
       if(!state){unmapped=true;continue;}
       // Do not let an idle controller in slot 0 mask an active second pad.
       // Select one complete command. No cross-device mixing.
-      const score=(state.up||state.down||state.steer?4:state.active?2:0)+Number(p.index===current);
+      state.toggleDashboard=!blocked&&!!(taps&1);
+      state.toggleDetails=!blocked&&!!(taps&2);
+      const score=(state.up||state.down||state.steer?6:state.active?4:taps?2:0)+Number(p.index===current);
       if(score>rank){rank=score;best=state;best.hardware=p;}
     }
     current=best?.index??null;
@@ -108,5 +130,12 @@ export function createGamepadReader(browser){
     return best;
   }
   return Object.assign(read,{devices,profile,save,identity,reason:()=>reason,
-    waitForRelease(){blocked=devices().some(p=>decodePad(p,profile(p))?.active);current=null;}});
+    disconnect(index){heldPanels.delete(index);},
+    waitForRelease(){
+      const pads=devices();
+      heldPanels.clear();
+      for(const p of pads)panelPresses(p);
+      blocked=pads.some(p=>decodePad(p,profile(p))?.active);
+      current=null;
+    }});
 }

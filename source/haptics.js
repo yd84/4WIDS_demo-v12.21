@@ -1,6 +1,7 @@
 // Renew finite effects while held. Follow changes faster than the keep-alive,
 // and always let neutral cancel immediately, even between refreshes.
 const CHANGE_MS=32,REFRESH_MS=80,DURATION_MS=200;
+const RUMBLE_GAIN=.5;
 
 function actuator(pad){
   try{
@@ -30,7 +31,7 @@ export function createHaptics(){
     // Brake, reverse and forward share one magnitude, even at standstill.
     const pad=input?.hardware;
     const travel=input?Math.max(input.up,input.down):0;
-    const level=Number.isFinite(travel)?Math.min(1,travel):0;
+    const level=Number.isFinite(travel)?RUMBLE_GAIN*Math.min(1,travel):0;
     if(!pad||pad.connected===false||level<=0){
       if(index!==null)stop();
       return;

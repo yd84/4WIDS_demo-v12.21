@@ -29,10 +29,10 @@ test('only left Y and right X drive, with independent linear travel and centre d
 
 test('triggers, D-pad and other buttons can wake but neither drive nor override the sticks',()=>{
   const p=make();
-  for(const button of p.buttons){
+  for(const [i,button] of p.buttons.entries()){
     button.value=1;button.pressed=true;
     p.axes=[1,0,0,-1];
-    assert.deepEqual(decodePad(p),{index:0,steer:0,up:0,down:0,active:true});
+    assert.deepEqual(decodePad(p),{index:0,steer:0,up:0,down:0,active:i!==8&&i!==9});
     p.axes=[0,-.55,.55,0];
     const s=decodePad(p);
     near(s.up,.5);near(s.down,0);near(s.steer,-.5);
@@ -113,4 +113,54 @@ test('absent API, denied access, missing axes and ambiguous bindings never issue
   assert.equal(decodePad(p),null);
   p.connected=false;
   assert.equal(createGamepadReader({getGamepads:()=>[p]})(),null);
+});
+
+
+test('SELECT and START fire independently once per press and preserve simultaneous stick input',()=>{
+  const p=make();
+  const read=createGamepadReader({getGamepads:()=>[p]});
+  function expect(left,right){
+    const s=read();
+    assert.equal(s.toggleDashboard,left);
+    assert.equal(s.toggleDetails,right);
+    return s;
+  }
+  p.buttons[9].pressed=true;
+  assert.equal(expect(false,true).active,false);
+  for(let frame=0;frame<60;frame++)expect(false,false);
+  p.buttons[8].value=1;
+  assert.equal(expect(true,false).active,false);
+  p.buttons[9].pressed=false;
+  expect(false,false);
+  p.axes[1]=-.55;p.axes[2]=.55;
+  p.buttons[9].pressed=true;
+  const s=expect(false,true);
+  near(s.steer,-.5);near(s.up,.5);assert.ok(s.active);
+  p.buttons[9].pressed=false;p.buttons[8].value=0;
+  expect(false,false);
+  p.buttons[9].pressed=true;p.buttons[8].value=1;
+  expect(true,true);
+  expect(false,false);
+});
+
+test('panel keys do not repeat after calibration or switching between connected slots',()=>{
+  const a=make(),b=make(1);
+  const read=createGamepadReader({getGamepads:()=>[a,b]});
+  a.buttons[8].pressed=true;
+  read.waitForRelease();
+  assert.equal(read().toggleDashboard,false);
+  b.buttons[9].pressed=true;
+  const start=read();
+  assert.equal(start.index,1);
+  assert.equal(start.toggleDetails,true);
+  a.axes[1]=-1;
+  assert.equal(read().toggleDashboard,false);
+  a.axes[1]=0;
+  assert.equal(read().toggleDetails,false);
+  b.connected=false;read();
+  b.connected=true;
+  assert.equal(read().toggleDetails,true);
+  read.disconnect(1);
+  b.buttons[9].pressed=false;
+  assert.equal(read().toggleDetails,false);
 });

@@ -47,6 +47,12 @@ export function createCruiseMode(hint, glass, start, stop) {
     get active() { return mode === 'auto'; },
     get untouched() { return !interacted && mode !== 'auto'; },
     reset,
+    displayActivity(now) {
+      // A change of view wakes the display without cancelling the ongoing run.
+      if (mode !== 'auto') return reset(now);
+      glass.hidden = true;
+      screensaverAt = now + delayMs;
+    },
     activity(now = performance.now()) {
       interacted = true;
       reset(now);

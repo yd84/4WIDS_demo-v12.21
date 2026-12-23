@@ -212,6 +212,24 @@ body { --glass-filter: blur(clamp(6px, min(1.21875vw, 1.95vh), 62px)) saturate(1
   grid-template-rows: 48px 182px 182px 195px;
   color: #414c57;
 }
+/* Move the clipped glass and its external shadow together. The stage grid
+   and the camera's reference rectangle stay fixed throughout the transition. */
+#panel, #detail-panel, #stage::before, .scene::after {
+  transition: transform .40s cubic-bezier(.33,0,.20,1), opacity .40s ease-in-out, visibility .40s linear;
+}
+#stage.dashboard-hidden #panel, #stage.dashboard-hidden::before {
+  transform: translateX(calc(-100% - var(--float-inset)));
+  opacity: 0;
+  visibility: hidden;
+}
+#stage.details-hidden #detail-panel, #stage.details-hidden .scene::after {
+  transform: translate(calc(100% + var(--float-inset)), -50%);
+  opacity: 0;
+  visibility: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  #stage::before, .scene::after { transition: none; }
+}
 #detail-motors {
   display:block; position:absolute; inset:0; width:100%; height:100%; pointer-events:none;
 }

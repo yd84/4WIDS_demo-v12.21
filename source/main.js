@@ -120,6 +120,12 @@ function boot() {
   const detailSlots=[...document.querySelectorAll('#detail-panel [data-detail]')];
   const detailRects={};
   const card=document.getElementById('detail-panel');
+  const dashboard=document.getElementById('panel');
+  function togglePanel(panel,hiddenClass){
+    const hidden=stage.classList.toggle(hiddenClass);
+    panel.toggleAttribute('inert',hidden);
+    redraw=true;
+  }
 
   const traction=createTractionReference(), trails=createTractionTrails(scene);
   const turn=createTurnComparison();
@@ -169,7 +175,10 @@ function boot() {
   const showCommand=createCommandDisplay(document.getElementById('legend'));
   const readPad=createGamepadReader(navigator);
   const haptics=createHaptics();
-  window.addEventListener('gamepaddisconnected',e=>haptics.disconnect(e.gamepad.index));
+  window.addEventListener('gamepaddisconnected',e=>{
+    readPad.disconnect(e.gamepad.index);
+    haptics.disconnect(e.gamepad.index);
+  });
   window.addEventListener('pagehide',haptics.stop);
   let padIndex=null;
   const padPanel=createPadPanel(readPad,open=>{
@@ -300,6 +309,11 @@ function boot() {
     const pad=device?.active && !external && !input.keys.size ? device : null;
     if(live){
       cruise.gamepadConnected(device?.unmapped?'unmapped':!!device);
+      if(device?.toggleDashboard||device?.toggleDetails){
+        if(device.toggleDashboard)togglePanel(dashboard,'dashboard-hidden');
+        if(device.toggleDetails)togglePanel(card,'details-hidden');
+        cruise.displayActivity(time);
+      }
       const activeIndex=pad?.index??null;
       if(activeIndex!==padIndex){
         input.resetReverse();

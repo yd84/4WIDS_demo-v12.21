@@ -170,7 +170,7 @@ try {
     assert.equal(events.length,1);
     assert.equal(events[0].type,'dual-rumble');
     assert.ok(events[0].duration>80&&events[0].duration<=250);
-    assert.equal(events[0].strongMagnitude,1);
+    assert.equal(events[0].strongMagnitude,.5);
   };
   await connect();
   await advance({frames:196});
@@ -188,7 +188,7 @@ try {
   assert.ok(effects.length>40);
   for(const [i,e] of effects.entries()){
     assert.equal(e.strongMagnitude,e.weakMagnitude);
-    assert.equal(e.strongMagnitude,1);
+    assert.equal(e.strongMagnitude,.5);
     if(i)assert.ok(e.at-effects[i-1].at>=80&&e.at-effects[i-1].at<effects[i-1].duration);
   }
   // Neutral immediately cancels at speed, including with a held steering axis.
@@ -198,13 +198,13 @@ try {
   const stopped=(await log()).length;
   await advance({lx:-1,rx:-1,ry:1,ly:.08,ms:100,frames:3});
   assert.equal((await log()).length,stopped);
-  // Calibrated travel and both motor requests agree for either sign.
+  // Both motor requests are half of calibrated travel in either direction.
   for(const [ly,level] of [[-.325,.25],[-.55,.5],[-.775,.75],[1,1],[.55,.5],[.325,.25]]){
     const state=await advance({ms:40,ly,rx:1});
     assert.equal(Math.max(...state.levels.slice(0,2)),level);
     const last=(await log()).at(-1);
     assert.equal(last.type,'dual-rumble');
-    assert.ok(Math.abs(last.strongMagnitude-level)<1e-9);
+    assert.ok(Math.abs(last.strongMagnitude-level*.5)<1e-9);
     assert.equal(last.strongMagnitude,last.weakMagnitude);
   }
   await connect();
@@ -214,9 +214,9 @@ try {
   const held=await advance({ly:.55,ms:100,frames:3});
   assert.equal(held.action,'brake');
   assert.equal(Number(await page.locator('#speed').textContent()),0);
-  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.5)<1e-9);
+  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.25)<1e-9);
   assert.equal((await advance({ly:.55,ms:100,frames:8})).action,'reverse');
-  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.5)<1e-9);
+  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.25)<1e-9);
   await advance({ms:10});
   assert.equal((await log()).at(-1).type,'reset');
   for(const stop of ['disconnect','keyboard','bridge','blur','panel','pause']){
@@ -232,10 +232,64 @@ try {
     if(stop==='pause')await page.evaluate(()=>window.FourWheelLab.pause());
     assert.deepEqual((await log()).map(x=>x.type),['dual-rumble','reset'],stop);
   }
+  // Use the real CSS transitions, sampling their midpoints synchronously.
+  await connect();
+  const view=()=>page.evaluate(()=>['#panel','#detail-panel','#stage','.scene','#world'].map(selector=>{
+    const el=document.querySelector(selector),r=el.getBoundingClientRect(),style=getComputedStyle(el);
+    return {x:r.x,y:r.y,w:r.width,h:r.height,opacity:+style.opacity,visible:style.visibility==='visible',inert:el.inert};
+  }));
+  const settle=()=>page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished.catch(()=>{}))).then(()=>true));
+  const original=await view();
+  for(const [button,index,sign] of [[9,1,1],[8,0,-1]]){
+    await hold(button);
+    const mode=await page.evaluate(()=>{
+      const current=window.advance({frames:1,ms:16});
+      for(const anim of document.getAnimations())if(anim instanceof CSSTransition){
+        anim.pause();anim.currentTime=anim.effect.getComputedTiming().duration/2;
+      }
+      return current.mode;
+    });
+    assert.equal(mode,'ready');
+    const mid=await view();
+    assert.ok(mid[index].opacity>0&&mid[index].opacity<1);
+    assert.ok(sign*(mid[index].x-original[index].x)>0);
+    assert.ok(Math.abs(mid[index].y-original[index].y)<.1);
+    assert.deepEqual(mid[1-index],original[1-index]);
+    assert.deepEqual(mid.slice(2),original.slice(2));
+    await page.evaluate(()=>document.getAnimations().forEach(a=>{if(a instanceof CSSTransition)a.play();}));
+    await advance({frames:12});await settle();
+    const hidden=await view();
+    assert.equal(hidden[index].visible,false);
+    assert.equal(hidden[index].opacity,0);
+    assert.ok(hidden[index].inert);
+    assert.deepEqual(hidden[1-index],original[1-index]);
+    assert.deepEqual(hidden.slice(2),original.slice(2));
+    await hold(button,false);await advance();
+    await hold(button);await advance();await hold(button,false);await advance();
+    await settle();
+    assert.deepEqual(await view(),original);
+  }
+  // Both toggles work during automatic driving and wake the display without driving.
+  assert.equal((await advance({frames:102})).mode,'auto');
+  assert.ok((await advance({ms:delay})).frost);
+  await hold(8);await hold(9);
+  const shown=await advance();
+  assert.equal(shown.mode,'auto');assert.ok(!shown.frost);
+  await hold(8,false);await hold(9,false);await advance();await settle();
+  assert.ok((await view()).slice(0,2).every(el=>!el.visible));
+  assert.deepEqual(await log(),[]);
+  // Buttons work together with manual control, without changing force or steering.
+  await hold(8);await hold(9);
+  assert.deepEqual((await advance(drive)).levels,[.5,0,.5,0]);
+  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.25)<1e-9);
+  await hold(8,false);await hold(9,false);await advance();await settle();
+  assert.deepEqual(await view(),original);
   await page.emulateMedia({reducedMotion:'reduce'});
   await connect();
+  await hold(8);await hold(9);
   await advance({ly:-1,frames:50});
+  assert.ok((await view()).slice(0,2).every(el=>!el.visible));
   assert.deepEqual(await log(),[]);
   assert.deepEqual(errors,[]);
-  console.log('Gamepad simulation passed: dual-stick XInput, inactive axes, legacy buttons, raw calibration, reload/reset, drift, takeover, disconnect, reverse, keyboard, bridge priority, proportional left-stick rumble at rest and in motion, immediate neutral cancellation.');
+  console.log('Gamepad simulation passed: dual-stick XInput, inactive axes, legacy buttons, raw calibration, reload/reset, drift, takeover, disconnect, reverse, keyboard, bridge priority, independent SELECT/START transitions, half-gain left-stick rumble at rest and in motion, immediate neutral cancellation.');
 } finally { await browser.close(); }

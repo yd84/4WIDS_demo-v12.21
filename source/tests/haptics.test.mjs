@@ -9,7 +9,7 @@ function input(hardware,up=1,down=0){
   return {hardware,up,down,steer:0};
 }
 
-test('calibrated longitudinal input gives equal linear rumble in both directions',()=>{
+test('calibrated longitudinal input gives equal half-gain linear rumble in both directions',()=>{
   const h=createHaptics(),log=[];
   const pad={index:1,id:'pad',mapping:'standard',axes:[1,0,-1,1],buttons:[],
     vibrationActuator:{playEffect:(_,params)=>log.push(params),reset:()=>log.push(null)}};
@@ -24,14 +24,14 @@ test('calibrated longitudinal input gives equal linear rumble in both directions
   for(const sign of [-1,1]){
     for(const fraction of [.25,.5,.75,1]){
       push(sign*(.1+.9*fraction));
-      assert.ok(Math.abs(log.at(-1).strongMagnitude-fraction)<1e-12);
+      assert.ok(Math.abs(log.at(-1).strongMagnitude-fraction*.5)<1e-12);
       assert.equal(log.at(-1).strongMagnitude,log.at(-1).weakMagnitude);
     }
   }
   const profile={drive:{axis:1,sign:1,zero:.07},steer:{axis:2,sign:-1,zero:0}};
   for(const sign of [-1,1]){
     push(.07+sign*(1-sign*.07)*.55,profile);
-    assert.ok(Math.abs(log.at(-1).weakMagnitude-.5)<1e-12);
+    assert.ok(Math.abs(log.at(-1).weakMagnitude-.25)<1e-12);
   }
   push(.07,profile);
   assert.equal(log.at(-1),null);
@@ -59,7 +59,7 @@ test('constant travel stays constant while speed and terrain change at 30, 60 an
     assert.ok(events.some(e=>e.sand>.4)&&events.some(e=>!e.sand));
     for(const [i,e] of events.entries()){
       assert.equal(e.effect,'dual-rumble');
-      assert.equal(e.strongMagnitude,1);
+      assert.equal(e.strongMagnitude,.5);
       assert.equal(e.weakMagnitude,e.strongMagnitude);
       if(i){
         const gap=e.time-events[i-1].time;
@@ -74,7 +74,7 @@ test('changing travel refreshes early, neutral stops immediately even when steer
   const pad={index:4,id:'pad',hapticActuators:[{pulse:(m,d)=>log.push([m,d])}]};
   h.update(input(pad,.25),0);
   h.update(input(pad,.75),35);
-  assert.deepEqual(log.map(e=>e[0]),[.25,.75]);
+  assert.deepEqual(log.map(e=>e[0]),[.125,.375]);
   h.update({...input(pad,0),steer:1},36);
   assert.deepEqual(log.at(-1),[0,0]);
   h.update(input(pad,0),55);
@@ -104,7 +104,7 @@ test('no actuator output for invalid travel and no delayed restart after release
   rejectFirst(Error('preempted'));
   await Promise.resolve();
   h.update(null,5);
-  assert.deepEqual(log,[.5,0,.25,0]);
+  assert.deepEqual(log,[.25,0,.125,0]);
 });
 
 test('unsupported and rejected effects stay nonfatal, retries back off and new devices still work',async()=>{
