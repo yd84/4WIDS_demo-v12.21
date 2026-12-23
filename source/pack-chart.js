@@ -62,8 +62,9 @@ export function createPackChart(){
   const L=60,top=12;
   let w,h,R,zero,half,drawFill,regenFill,drawColor,regenColor;
   const probe=by('pack-probe'),caption=probe.firstElementChild;
-  let selected=null,lastTime=0,lastPower=0,hideTimer;
+  let selected=null,lastTime=0,lastPower=0,hideTimer,hideAt=0,frozen=false;
   function dismiss() {
+    if(frozen)return;
     selected=null;probe.hidden=true;
     chart.classList.remove('inspecting');
     clearTimeout(hideTimer);
@@ -83,6 +84,7 @@ export function createPackChart(){
     probe.hidden=false;
   }
   chart.addEventListener('pointermove',e=>{
+    if(frozen)return;
     if(e.pointerType==='touch'||e.buttons||!w||!lastTime)return dismiss();
     const rect=canvas.getBoundingClientRect();
     const x=(e.clientX-rect.left)*w/rect.width,y=(e.clientY-rect.top)*h/rect.height;
@@ -92,6 +94,7 @@ export function createPackChart(){
     chart.classList.add('inspecting');
     showSample();
     clearTimeout(hideTimer);
+    hideAt=performance.now()+3500;
     hideTimer=setTimeout(dismiss,3500);
   },{passive:true});
   for(const event of ['pointerleave','pointerdown','pointercancel'])chart.addEventListener(event,dismiss);
@@ -169,5 +172,16 @@ export function createPackChart(){
     ctx.fillStyle=sign>0?drawColor:sign<0?regenColor:'#84919b';ctx.fill();
     ctx.strokeStyle='#fff';ctx.lineWidth=1.1;ctx.stroke();
   }
-  return {sample:history.sample,draw,resize};
+  function freeze(on){
+    frozen=on;
+    if(!selected)return;
+    if(on){
+      clearTimeout(hideTimer);
+      hideAt=Math.max(0,hideAt-performance.now());
+    }else{
+      hideTimer=setTimeout(dismiss,hideAt);
+      hideAt+=performance.now();
+    }
+  }
+  return {sample:history.sample,draw,resize,freeze};
 }

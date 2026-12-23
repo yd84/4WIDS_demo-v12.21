@@ -1,7 +1,7 @@
 import {decodePad,snapshot,learnBinding,validProfile} from './gamepad.js';
 
 // An optional setup view. Only read raw inputs here, never drive the vehicle.
-export function createPadPanel(reader,onToggle){
+export function createPadPanel(reader,onToggle,frozen=()=>false){
   const panel=document.createElement('section');
   panel.id='pad-panel';
   panel.hidden=true;
@@ -71,7 +71,7 @@ export function createPadPanel(reader,onToggle){
     notice=reader.save(p,map)?'校准已保存。松开手柄后按 P 返回。':'已校准，仅本次打开有效。松开手柄后按 P 返回。';
   }
   window.addEventListener('keydown',e=>{
-    if(e.ctrlKey||e.altKey||e.metaKey||e.isComposing)return;
+    if(frozen()||e.ctrlKey||e.altKey||e.metaKey||e.isComposing)return;
     const key=e.code||(/^[pr]$/i.test(e.key)?'Key'+e.key.toUpperCase():e.key);
     if(panel.hidden&&(key!=='KeyP'||e.shiftKey))return;
     e.preventDefault();e.stopImmediatePropagation();

@@ -40,7 +40,7 @@ export class SandEncounters {
   }
   // Reserve the presentation at first contact, before the reference can
   // paint a single frame. Never interrupt a comparison already released.
-  prepare(car,allowed){
+  prepare(car,allowed,requested=false){
     if(this.pending){
       if(!allowed||car.tick>=this.deadline||!car.wheels.some(w=>w.sand>.01))this.release();
       return;
@@ -48,7 +48,7 @@ export class SandEncounters {
     for(const w of car.wheels){
       if(!(w.sand>.01))continue;
       const p=this.field.site(w.X,w.Y);
-      if(this.passes.get(p)!=='story')continue;
+      if(!p||(!requested&&this.passes.get(p)!=='story'))continue;
       if(!allowed){this.passes.set(p,'normal');break;}
       this.pending=p;
       this.deadline=car.tick+Math.round(3.5/DT);

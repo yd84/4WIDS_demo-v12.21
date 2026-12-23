@@ -9,7 +9,7 @@ function input(hardware,up=1,down=0){
   return {hardware,up,down,steer:0};
 }
 
-test('calibrated longitudinal input gives equal half-gain linear rumble in both directions',()=>{
+test('calibrated left Y controls the silent gap, not strength, in either direction',()=>{
   const h=createHaptics(),log=[];
   const pad={index:1,id:'pad',mapping:'standard',axes:[1,0,-1,1],buttons:[],
     vibrationActuator:{playEffect:(_,params)=>log.push(params),reset:()=>log.push(null)}};
@@ -24,17 +24,32 @@ test('calibrated longitudinal input gives equal half-gain linear rumble in both 
   for(const sign of [-1,1]){
     for(const fraction of [.25,.5,.75,1]){
       push(sign*(.1+.9*fraction));
-      assert.ok(Math.abs(log.at(-1).strongMagnitude-fraction*.5)<1e-12);
+      assert.ok(log.at(-1).strongMagnitude===.35);
       assert.equal(log.at(-1).strongMagnitude,log.at(-1).weakMagnitude);
     }
   }
   const profile={drive:{axis:1,sign:1,zero:.07},steer:{axis:2,sign:-1,zero:0}};
   for(const sign of [-1,1]){
     push(.07+sign*(1-sign*.07)*.55,profile);
-    assert.ok(Math.abs(log.at(-1).weakMagnitude-.25)<1e-12);
+    assert.ok(log.at(-1).weakMagnitude===.35);
   }
   push(.07,profile);
   assert.equal(log.at(-1),null);
+});
+
+test('120 ms pulses have 680 to 100 ms silence, with the same timing at either sign',()=>{
+  for(const [travel,gap] of [[.00001,679.9942],[.25,535],[.5,390],[.75,245],[1,100]]){
+    for(const dir of [1,-1]){
+      const events=[],h=createHaptics();
+      const pad={index:3,vibrationActuator:{playEffect:(effect,p)=>events.push(p)}};
+      const s=dir===1?input(pad,travel):input(pad,0,travel);
+      h.update(s,0);h.update(s,120+gap-.01);
+      assert.equal(events.length,1);
+      h.update(s,120+gap);
+      assert.equal(events.length,2);
+      for(const e of events)assert.deepEqual(e,{startDelay:0,duration:120,strongMagnitude:.35,weakMagnitude:.35});
+    }
+  }
 });
 
 test('constant travel stays constant while speed and terrain change at 30, 60 and 120 Hz',()=>{
@@ -59,11 +74,12 @@ test('constant travel stays constant while speed and terrain change at 30, 60 an
     assert.ok(events.some(e=>e.sand>.4)&&events.some(e=>!e.sand));
     for(const [i,e] of events.entries()){
       assert.equal(e.effect,'dual-rumble');
-      assert.equal(e.strongMagnitude,.5);
+      assert.equal(e.strongMagnitude,.35);
       assert.equal(e.weakMagnitude,e.strongMagnitude);
       if(i){
         const gap=e.time-events[i-1].time;
-        assert.ok(gap>=80&&gap<events[i-1].duration);
+        assert.equal(e.duration,120);
+        assert.ok(gap>=220-1e-6&&gap<220+1000/rate+1e-6);
       }
     }
   }
@@ -74,16 +90,18 @@ test('changing travel refreshes early, neutral stops immediately even when steer
   const pad={index:4,id:'pad',hapticActuators:[{pulse:(m,d)=>log.push([m,d])}]};
   h.update(input(pad,.25),0);
   h.update(input(pad,.75),35);
-  assert.deepEqual(log.map(e=>e[0]),[.125,.375]);
-  h.update({...input(pad,0),steer:1},36);
+  assert.deepEqual(log,[[.35,120]]);
+  h.update(input(pad,.75),365);
+  assert.deepEqual(log.map(e=>e[0]),[.35,.35]);
+  h.update({...input(pad,0),steer:1},366);
   assert.deepEqual(log.at(-1),[0,0]);
-  h.update(input(pad,0),55);
+  h.update(input(pad,0),385);
   assert.equal(log.length,3);
-  h.update(input(pad,0,.4),56);
+  h.update(input(pad,0,.4),386);
   h.disconnect(2);assert.equal(log.length,4);
   h.disconnect(4);assert.deepEqual(log.at(-1),[0,0]);
-  h.update(input(pad),100);
-  h.update(null,101);
+  h.update(input(pad),400);
+  h.update(null,401);
   assert.deepEqual(log.at(-1),[0,0]);
   assert.equal(log.length,7);
 });
@@ -104,7 +122,7 @@ test('no actuator output for invalid travel and no delayed restart after release
   rejectFirst(Error('preempted'));
   await Promise.resolve();
   h.update(null,5);
-  assert.deepEqual(log,[.25,0,.125,0]);
+  assert.deepEqual(log,[.35,0,.35,0]);
 });
 
 test('unsupported and rejected effects stay nonfatal, retries back off and new devices still work',async()=>{

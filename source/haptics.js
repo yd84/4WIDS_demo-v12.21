@@ -1,7 +1,6 @@
-// Renew finite effects while held. Follow changes faster than the keep-alive,
-// and always let neutral cancel immediately, even between refreshes.
-const CHANGE_MS=32,REFRESH_MS=80,DURATION_MS=200;
-const RUMBLE_GAIN=.5;
+// The actuator ends each pulse. Only the silent interval changes with travel.
+const DURATION_MS=120, LEVEL=.35;
+const quietMs=travel=>680-580*Math.min(1,travel);
 
 function actuator(pad){
   try{
@@ -13,7 +12,7 @@ function actuator(pad){
 }
 
 export function createHaptics(){
-  let motor=null,index=null,id='',generation=0,playing=false,next=0,previous=0,lastSent=-Infinity;
+  let motor=null,index=null,id='',generation=0,playing=false,retryAt=0,lastSent=-Infinity;
   function stop(){
     generation++;
     if(playing){
@@ -23,7 +22,7 @@ export function createHaptics(){
         Promise.resolve(result).catch(()=>{});
       }catch{} // The actuator may already have disconnected.
     }
-    motor=null;index=null;playing=false;next=0;previous=0;lastSent=-Infinity;
+    motor=null;index=null;playing=false;retryAt=0;lastSent=-Infinity;
   }
   function disconnect(i){if(index===i)stop();}
   function update(input,now){
@@ -31,8 +30,7 @@ export function createHaptics(){
     // Brake, reverse and forward share one magnitude, even at standstill.
     const pad=input?.hardware;
     const travel=input?Math.max(input.up,input.down):0;
-    const level=Number.isFinite(travel)?RUMBLE_GAIN*Math.min(1,travel):0;
-    if(!pad||pad.connected===false||level<=0){
+    if(!pad||pad.connected===false||!Number.isFinite(travel)||travel<=0){
       if(index!==null)stop();
       return;
     }
@@ -41,21 +39,21 @@ export function createHaptics(){
       motor=actuator(pad);
       index=pad.index;id=pad.id;
     }
-    if(!motor||now<next||(level===previous&&now-lastSent<REFRESH_MS))return;
-    previous=level;
+    // Re-evaluate the gap even during silence; a deeper push responds
+    // immediately once the new gap has elapsed. Never queue missed pulses.
+    if(!motor||now<retryAt||now-lastSent<DURATION_MS+quietMs(travel)-1e-6)return;
     lastSent=now;
-    next=now+CHANGE_MS;
     const token=++generation;
     playing=true;
     function failed(){
       if(generation!==token)return;
       playing=false;
-      next=now+4000;
+      retryAt=now+4000;
     }
     try{
       const result=motor.playEffect&&(!motor.effects?.length||motor.effects.includes('dual-rumble'))
-        ?motor.playEffect('dual-rumble',{startDelay:0,duration:DURATION_MS,strongMagnitude:level,weakMagnitude:level})
-        :motor.pulse(level,DURATION_MS);
+        ?motor.playEffect('dual-rumble',{startDelay:0,duration:DURATION_MS,strongMagnitude:LEVEL,weakMagnitude:LEVEL})
+        :motor.pulse(LEVEL,DURATION_MS);
       Promise.resolve(result).then(ok=>{if(ok===false)failed();},failed);
     }catch{failed();}
   }

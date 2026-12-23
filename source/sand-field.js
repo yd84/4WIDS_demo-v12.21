@@ -79,6 +79,21 @@ export function createSandField() {
     }
     return visible;
   }
+  // The renderer only needs nearby sand. An explicit request can look
+  // farther ahead without adding distant meshes or changing the map.
+  function ahead(origin,heading) {
+    const {f,l}=worldToRoute(origin.X,origin.Y);
+    const ii=Math.round((f-start)/length),jj=Math.round(l/width);
+    const out=[],c=Math.cos(heading),s=Math.sin(heading);
+    for(let i=ii-2;i<=ii+2;i++)for(let j=jj-2;j<=jj+2;j++){
+      const p=cell(i,j);
+      if(!p)continue;
+      const x=p.X-origin.X,y=p.Y-origin.Y,along=c*x+s*y;
+      if(along>=4 && along>.42*Math.hypot(x,y))out.push(p);
+    }
+    const distance=p=>(p.X-origin.X)**2+(p.Y-origin.Y)**2;
+    return out.sort((a,b)=>distance(a)-distance(b));
+  }
   grip.coverage=coverage;
-  return {grip,nearby,coverage,site};
+  return {grip,nearby,coverage,site,ahead};
 }

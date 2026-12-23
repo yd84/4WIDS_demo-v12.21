@@ -4,10 +4,10 @@ const finite=Number.isFinite;
 const deadZone=.10;
 const value=b=>finite(b?.value)?b.value:Number(!!b?.pressed);
 const pressed=b=>!!b?.pressed||value(b)>.5;
-// Standard layout. Reserve the four display buttons for edge-triggered
-// actions, so holding a shoulder cannot wake the page it just opened.
-const L=4,R=5,SELECT=8,START=9;
-const displayButtons=[SELECT,START,L,R];
+// Standard Gamepad uses *positions*. SN30 Pro face legends, clockwise
+// from below, are B, Y, X, A. Only rising edges issue presentation commands.
+const B=0,A=1,Y=2,X=3,L=4,R=5,SELECT=8,START=9;
+const displayButtons=[B,A,Y,X,SELECT,START,L,R];
 function displayMask(p){
   if(p.mapping!=='standard')return 0;
   let mask=0;
@@ -118,7 +118,9 @@ export function createGamepadReader(browser){
       state.toggleDashboard=!blocked&&!!(taps&(1<<SELECT));
       state.toggleDetails=!blocked&&!!(taps&(1<<START));
       state.glassPage=taps&(1<<R)?'saver':taps&(1<<L)?'info':null;
-      const score=(state.up||state.down||state.steer?6:state.active?4:taps?2:0)+Number(p.index===current);
+      state.freeze=!!(taps&(1<<B));
+      state.demo=taps&(1<<Y)?'turn':taps&(1<<X)?'suspension':taps&(1<<A)?'sand':null;
+      const score=(state.freeze?8:state.up||state.down||state.steer?6:state.active?4:taps?2:0)+Number(p.index===current);
       if(score>rank){rank=score;best=state;best.hardware=p;}
     }
     current=best?.index??null;

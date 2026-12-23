@@ -6,53 +6,8 @@ import {sandWeight} from './sand-shape.js';
 import { A, B, R } from './physics.js';
 import { rocksNear, START_HEADING } from './world.js';
 
-const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
-const signedAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
-const spacing=.32;
-const radians=Math.PI/180;
-const slowBend={gain:.88,maxCurvature:.64};
-const tightDetour={gain:1.5,maxCurvature:.78};
-
-// Obstacles are deliberately inflated to allow for the vehicle's swept corners.
-function extension(start, goal, count, obstacles, arc, turnSteps=0) {
-  const points=[];
-  let {X,Y,heading}=start;
-  let margin=Infinity, firstUnsafe=count;
-  const changeNeeded=signedAngle(goal-heading);
-  // A steering arc with a tighter centre and curved shoulders. The integral
-  // is exactly one, so headings remain between the entry and exit tangents.
-  const fraction=t=>{
-    const u=clamp((t-.28)/.44,0,1);
-    return .52*t+.48*(u-Math.sin(2*Math.PI*u)/(2*Math.PI));
-  };
-  for(let i=0;i<count;i++){
-    // Spread the heading change along the bend so the entry and exit both
-    // carry curvature. The extra horizon checks the exit tangent for hazards.
-    const target=arc.sand ? start.heading+28*radians*clamp(((i+1)*spacing-11)/9,0,1) : goal;
-    const error=signedAngle(target-heading);
-    const curvature=clamp(turnSteps && i<turnSteps ? changeNeeded*(fraction((i+1)/turnSteps)-fraction(i/turnSteps))/spacing : error*arc.gain,
-                          -arc.maxCurvature,arc.maxCurvature);
-    const change=curvature*spacing;
-    X+=spacing*Math.cos(heading+.5*change);
-    Y+=spacing*Math.sin(heading+.5*change);
-    heading+=change;
-    points.push({X,Y,heading,curvature});
-    for(const rock of obstacles){
-      // On a tight detour use the swept body rectangle plus tracking margin.
-      // The rock's bounding circle still contains every vertex of its footprint.
-      const dx=rock.X-X,dy=rock.Y-Y,r=Math.max(rock.rx,rock.ry);
-      let gap=Math.hypot(dx,dy)-r-1.6;
-      if(arc===tightDetour && gap<2){
-        const c=Math.cos(heading),s=Math.sin(heading);
-        gap=Math.hypot(Math.max(0,Math.abs(c*dx+s*dy)-1.01),
-                       Math.max(0,Math.abs(-s*dx+c*dy)-.77))-r-.24;
-      }
-      margin=Math.min(margin,gap);
-      if(gap<0)firstUnsafe=Math.min(firstUnsafe,i);
-    }
-  }
-  return {points,margin,firstUnsafe};
-}
+import {clamp,signedAngle,spacing,radians,slowBend,tightDetour,extension} from './route-arcs.js';
+import {demoRoute} from './demo-routes.js';
 
 export class CruisePlanner {
   constructor(random=Math.random,encounters=null) {
@@ -64,7 +19,8 @@ export class CruisePlanner {
     this.commandValue={throttle:0,brake:0,steer:0,direction:1};
     this.preview=Array.from({length:25},()=>({X:0,Y:0}));
   }
-  start(vehicle,forwardHeading,entry=false,turnPreview=false) {
+  start(vehicle,forwardHeading,entry=false,turnPreview=false,requested=null) {
+    this.requested=requested;this.presenting=false;
     this.escape=null;this.stalled=0;this.attempts=0;
     this.lastCollision=vehicle.collisionCount;
     Object.assign(this.commandValue,{direction:1,crab:0,throttle:0,brake:0,steer:0});
@@ -97,7 +53,7 @@ export class CruisePlanner {
     }
     // Only stage an oblique crossing at the original start. Follow a
     // shallow arc out of the bed before rejoining the random legs.
-    if(entry && Math.hypot(vehicle.X,vehicle.Y)<.2 && vehicle.speed<.2 &&
+    if((entry||requested==='sand') && Math.hypot(vehicle.X,vehicle.Y)<.2 && vehicle.speed<.2 &&
         Math.abs(signedAngle(vehicle.heading-START_HEADING))<.04 &&
         Math.abs(signedAngle(vehicle.heading-forwardHeading))<.63){
       const n=104;
@@ -127,7 +83,7 @@ export class CruisePlanner {
     let best=null,score=-Infinity;
     for(const offset of [0,-9,9,-18,18,-27,27,-36,36]){
       const goal=aim+offset*radians;
-      if(Math.abs(signedAngle(goal-this.forward))>65*radians||
+      if(Math.abs(signedAngle(goal-this.forward))>(this.requested==='sand'?55:65)*radians||
          Math.abs(signedAngle(goal-start.heading))>108*radians)continue;
       const arc=extension(start,goal,count,obstacles,slowBend,Math.min(30,Math.ceil(.55*range/spacing)));
       let enter=-1,exit=0,split=0,deep=0;
@@ -156,7 +112,8 @@ export class CruisePlanner {
         let path=arc.points,limit=arc.firstUnsafe;
         if(turn){
           const rel=signedAngle(pivot.heading-this.forward);
-          const goal=clamp(rel+turn*76*radians,-54*radians,54*radians);
+          const bound=(this.requested==='sand'?43:54)*radians;
+          const goal=clamp(rel+turn*76*radians,-bound,bound);
           if(Math.abs(goal-rel)<45*radians)continue;
           const heading=this.forward+goal;
           const out=extension(pivot,heading,count-bend-1,obstacles,{gain:1/spacing,maxCurvature:0.49});
@@ -178,8 +135,16 @@ export class CruisePlanner {
         best=path.slice(0,last+13);
         for(let i=0;i<best.length;i++){
           const q=best[i],s=(i-bend)*spacing;
-          const target=s<-1.4?Math.sqrt(1.5**2+2.3*(-s-1.4)):
-                       s<7?5.1:Math.max(3.45,5.1-.38*(s-7));
+          let target=s<-1.4?Math.sqrt(1.5**2+2.3*(-s-1.4)):
+                     s<7?5.1:Math.max(3.45,5.1-.38*(s-7));
+          if(this.requested==='sand'){
+            // Enter under power close to the loose rim. On a long crossing,
+            // accelerate again while the two axles straddle the dry exit.
+            const exit=(last-i)*spacing;
+            if(s<-.65)target=Math.sqrt(1.32**2+2.30*(-s-.65));
+            else if(exit>2.4)target=Math.min(5.1,Math.sqrt(1.7**2+2.3*(exit-2.4)));
+            else target=4.7;
+          }
           // Speed planner only. The physics solver retains the full
           // friction-circle, load, steering and motor constraints.
           q.lateral=turn&&s>=-1.4&&s<6?4.65:1.85;
@@ -195,9 +160,11 @@ export class CruisePlanner {
     while(!this.blocked && this.points.length-this.cursor<44){
       const start=this.points[this.points.length-1];
       if(this.tail?.length){this.points.push(...this.tail);this.tail=null;continue;}
-      const crossing=this.encounters?.select(vehicle,p=>this.crossing(start,p));
+      const crossing=this.requested ? demoRoute(this,start,vehicle)
+        : !this.presenting && this.encounters?.select(vehicle,p=>this.crossing(start,p));
       if(crossing){
         this.randomTail.length=0;
+        if(this.requested)for(const point of crossing)point.guided=true;
         // Bound the live preview at 200 nodes. Only append the far exit
         // later, never rebase the live cursor separately from the forecast.
         this.points.push(...crossing.slice(0,126));
@@ -361,10 +328,10 @@ export class CruisePlanner {
     cmd.direction=1;cmd.steer=steer;
     // Sand slip can keep turning the body after the path straightens.
     // Lead the steering correction by the estimated yaw over half a second.
-    if(immediate.lateral){
-      const yaw=signedAngle(vehicle.heading-this.forward)+.5*vehicle.r;
+    if(immediate.lateral||immediate.guided){
+      const yaw=signedAngle(vehicle.heading-this.forward)+(immediate.guided ? .62 : .5)*vehicle.r;
       const side=Math.sign(yaw);
-      const bound=clamp((64*radians-Math.abs(yaw))/(16*radians),-.55,1);
+      const bound=clamp(((immediate.guided?63:64)*radians-Math.abs(yaw))/(16*radians),-.55,1);
       if(steer*side>bound)cmd.steer=side*bound;
     }
     // A falling speed schedule calls for the disc brakes even before an

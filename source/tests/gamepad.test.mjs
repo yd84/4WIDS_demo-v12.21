@@ -32,11 +32,22 @@ test('triggers, D-pad and other buttons can wake but neither drive nor override 
   for(const [i,button] of p.buttons.entries()){
     button.value=1;button.pressed=true;
     p.axes=[1,0,0,-1];
-    assert.deepEqual(decodePad(p),{index:0,steer:0,up:0,down:0,active:![4,5,8,9].includes(i)});
+    assert.deepEqual(decodePad(p),{index:0,steer:0,up:0,down:0,active:![0,1,2,3,4,5,8,9].includes(i)});
     p.axes=[0,-.55,.55,0];
     const s=decodePad(p);
     near(s.up,.5);near(s.down,0);near(s.steer,-.5);
     button.value=0;button.pressed=false;
+  }
+});
+
+test('SN30 Pro face legends map by physical position, once per press, without waking cruise',()=>{
+  const p=make(),read=createGamepadReader({getGamepads:()=>[p]});
+  for(const [i,mode] of [null,'sand','turn','suspension'].entries()){
+    p.buttons[i].pressed=true;
+    const s=read();
+    assert.equal(s.freeze,i===0);assert.equal(s.demo,mode);assert.equal(s.active,false);
+    for(let j=0;j<10;j++){const s=read();assert.ok(!s.freeze&&!s.demo&&!s.active);}
+    p.buttons[i].pressed=false;read();
   }
 });
 

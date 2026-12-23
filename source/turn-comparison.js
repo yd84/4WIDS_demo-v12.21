@@ -23,6 +23,7 @@ const bendThreshold=Math.sin(40*Math.PI/180);
 // A bend must already have begun. Check the committed route for a sustained
 // change in heading and avoid promising a dry comparison over an upcoming bed.
 export function turnEligible(car,planner,preferTurn=false){
+  if(planner.requested==='turn'&&!planner.points[planner.cursor+3]?.turnSite)return false;
   const minCurvature=preferTurn ? .11 : .15;
   if(car.u<.74||car.speed>2.8||Math.abs(car.r)<minCurvature*car.u||!hard(car)||car.wheels.some(w=>w.Fz<=0))return false;
   const side=Math.sign(car.r),w=car.wheels;

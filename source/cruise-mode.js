@@ -1,16 +1,17 @@
 const idleBeforeNotice = 5000;
 const idleBeforeCruise = 10000;
 
-export function createCruiseMode(hint, glass, start, stop) {
+export function createCruiseMode(hint, glass, start, stop, nowMs=()=>performance.now()) {
   const count = hint.querySelector('.hint-count');
   const message = hint.querySelector('.hint-message');
   const delayMs = Number(glass.dataset.delaySeconds) * 1000;
   let screensaverAt = Infinity;
-  let idleSince = performance.now();
+  let idleSince = nowMs();
   let interacted = false;
   let mode = '';
   let lastSeconds = 0;
   let gamepad = false;
+  let presentation = '';
 
   function show(next, seconds = 0, refresh = false) {
     if (!refresh && mode === next && lastSeconds === seconds) return;
@@ -23,6 +24,7 @@ export function createCruiseMode(hint, glass, start, stop) {
     if (mode === 'countdown') message.textContent = ' 秒后进入智能演示';
     else if (gamepad==='unmapped' && (mode==='auto'||mode==='ready'))
       message.textContent='手柄待校准 · 按 P 设置 · 方向键可用';
+    else if (mode === 'auto' && presentation === 'approach') message.textContent = '车辆正在前往演示区域...';
     else if (mode === 'auto') message.textContent = gamepad ? '智能演示中 · 操作手柄接管' : '智能演示中 · 按任意键接管';
     else if (mode === 'ready') message.textContent = gamepad ? '左杆 ↑ 前进 ↓ 制动或倒车 · 右杆 ← → 转向' : '↑ 前进 · 拖动旋转 · 滚轮缩放';
     else message.textContent = '';
@@ -36,7 +38,8 @@ export function createCruiseMode(hint, glass, start, stop) {
     glass.hidden = !page;
   }
 
-  function reset(now = performance.now()) {
+  function reset(now = nowMs()) {
+    presentation = '';
     screensaverAt = Infinity;
     setPage(null);
     if (mode === 'auto') stop();
@@ -44,17 +47,17 @@ export function createCruiseMode(hint, glass, start, stop) {
     show(interacted ? 'quiet' : 'ready');
   }
 
-  function startDemo(now) {
-    start();
+  function startDemo(now,request=null) {
+    start(request,mode==='auto');
     // The timer only runs while the driving view is visible.
-    screensaverAt = glass.hidden ? now + delayMs : Infinity;
-    show('auto');
+    screensaverAt = glass.hidden && !presentation ? now + delayMs : Infinity;
+    show('auto',0,!!request);
   }
 
   function displayActivity(now) {
     if (mode !== 'auto') return reset(now);
     setPage(null);
-    screensaverAt = now + delayMs;
+    screensaverAt = presentation ? Infinity : now + delayMs;
   }
 
   return {
@@ -67,6 +70,16 @@ export function createCruiseMode(hint, glass, start, stop) {
     get untouched() { return !interacted && mode !== 'auto'; },
     reset,
     displayActivity,
+    request(kind,now) {
+      setPage(null);
+      presentation='approach';
+      startDemo(now,kind);
+    },
+    presenting(on,now) {
+      presentation=on?'showing':'';
+      screensaverAt=on||!glass.hidden?Infinity:now+delayMs;
+      show(mode,lastSeconds,true);
+    },
     togglePage(page, now) {
       if (!glass.hidden && glass.dataset.page === page) return displayActivity(now);
       // Keep the same glass mounted when moving between the two pages.
@@ -77,7 +90,7 @@ export function createCruiseMode(hint, glass, start, stop) {
       screensaverAt = Infinity;
       setPage(page, true);
     },
-    activity(now = performance.now()) {
+    activity(now = nowMs()) {
       interacted = true;
       reset(now);
     },

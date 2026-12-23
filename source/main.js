@@ -23,6 +23,7 @@ import { bindFullscreen } from './fullscreen.js';
 import { createOrbit } from './orbit.js';
 import { createInstruments } from './instruments.js';
 import { FixedClock, STEP } from './timing.js';
+import {createPresentationClock} from './presentation-clock.js';
 import { createCruiseMode } from './cruise-mode.js';
 import {groundHeight} from './world.js';
 import {SandEncounters} from './sand-encounters.js';
@@ -144,7 +145,9 @@ function boot() {
   const cameraTarget=new THREE.Vector3(vehicle.X,vehicle.z+.55,-vehicle.Y);
   let originX=0,originY=0;
   let inspecting=false,paused=false,lost=false,blurred=false,prevTime=null,redraw=true,halo=0;
-  const canDrive=()=>!inspecting&&!paused&&!lost&&!blurred&&!document.hidden;
+  const lecture=createPresentationClock();
+  const canPoll=()=>!inspecting&&!paused&&!lost&&!blurred&&!document.hidden;
+  const canDrive=()=>canPoll()&&!lecture.frozen;
   const reduce=matchMedia('(prefers-reduced-motion:reduce)');
   const orbit=createOrbit(canvas,document.getElementById('reset-view'),canDrive,()=>stageScale,reduce);
   // Test the patch centre and its interior against the most recently drawn
@@ -164,14 +167,65 @@ function boot() {
   const planner=new CruisePlanner(Math.random,encounters), guide=createCruiseGuide(scene);
   const suspensionEvent=createSuspensionEvent(), shot=createSuspensionShot();
   const lookahead=createShotLookahead(),drawRing=createShotRing(document.getElementById('shot-ring'));
+  let queued=null;
+  const onDemand=()=>!!(planner.requested||planner.presenting||queued);
+  function cancelRequests(){
+    planner.requested=queued=null;
+    planner.presenting=false;
+  }
   const cruise=createCruiseMode(document.getElementById('hint'),document.getElementById('screensaver'),
-    () => {
-      turns=suspensions=sandStories=0;
+    (kind,continuing) => {
+      if(!continuing)turns=suspensions=sandStories=0;
       suspensionEvent.reset();
-      planner.start(vehicle,orbit.view.azimuth+Math.PI/2,true,preview);preview=false;
-      if(!reduce.matches)lookahead.start(vehicle,planner);
+      if(kind){
+        encounters.release();traction.reset();redistribution.reset();
+        shot.skipCooldown();
+        if(orbit.target.distance<7.6)orbit.target.distance=10;
+      }
+      const forward=continuing?planner.forward:orbit.view.azimuth+Math.PI/2;
+      planner.start(vehicle,forward,!kind,!kind&&preview,kind);preview=false;
+      if(kind||!reduce.matches)lookahead.start(vehicle,planner);
     },
-    () => {turn.interrupt();encounters.release();if(story.active)redistribution.reset();story.interrupt();drawStory(story.sample());suspensionEvent.reset();lookahead.reset();shot.interrupt(performance.now()/1000);endComparison();guide.hide();});
+    () => {
+      cancelRequests();
+      turn.interrupt();encounters.release();if(story.active)redistribution.reset();
+      story.interrupt();drawStory(story.sample());suspensionEvent.reset();lookahead.reset();
+      shot.interrupt(lecture.time()/1000);endComparison();guide.hide();
+    },lecture.time);
+  function currentShot(time){
+    return story.active?'sand':turn.active?'turn':shot.status(time/1000).phase==='focus'?'suspension':null;
+  }
+  function requestDemo(kind,time){
+    const running=cruise.active&&screen.hidden&&currentShot(time);
+    if(running){
+      // Only keep the newest distinct request while the lens is occupied.
+      if(kind!==running){queued=kind;cruise.presenting(true,time);}
+    }else if(kind!==planner.requested){
+      if(!cruise.active||!screen.hidden){shot.reset(time/1000);endComparison();}
+      cruise.request(kind,time);
+    }
+  }
+  function updateRequests(time){
+    if(!onDemand())return;
+    const current=currentShot(time);
+    if(current){
+      if(planner.requested===current){
+        planner.requested=null;
+        planner.presenting=true;
+        cruise.presenting(true,time);
+      }
+      return;
+    }
+    if(queued){
+      const kind=queued;
+      queued=null;
+      cruise.request(kind,time);
+    }else if(planner.presenting){
+      // The vehicle never stopped. Leave its exit path and controller intact.
+      planner.presenting=false;
+      cruise.presenting(false,time);
+    }
+  }
   const showCommand=createCommandDisplay(document.getElementById('legend'));
   const readPad=createGamepadReader(navigator);
   const haptics=createHaptics();
@@ -184,7 +238,7 @@ function boot() {
   const padPanel=createPadPanel(readPad,open=>{
     inspecting=open;
     clear();
-  });
+  },()=>lecture.frozen);
   const fullscreenButton=document.getElementById('fullscreen-toggle');
   const toggleFullscreen=bindFullscreen(fullscreenButton,document.getElementById('fullscreen-message'));
   const controls=bindControls({input,cruise,enabled:canDrive,resetView:orbit.restore,fullscreenButton,toggleFullscreen});
@@ -195,8 +249,8 @@ function boot() {
     turn.interrupt(true);
     story.interrupt(true);drawStory(story.sample());
     steeringCue.reset();redistribution.reset();
-    lookahead.reset();suspensionEvent.reset();shot.reset(performance.now()/1000);endComparison();
-    if(!reduce.matches&&cruise.active)lookahead.start(vehicle,planner);
+    lookahead.reset();suspensionEvent.reset();shot.reset(lecture.time()/1000);endComparison();
+    if((!reduce.matches||onDemand())&&cruise.active)lookahead.start(vehicle,planner);
     redraw=true;
   });
   const haloEl=document.getElementById('coordination');
@@ -212,7 +266,9 @@ function boot() {
     lastOffset=offset;lastZoom=camera.zoom;
     camera.setViewOffset(viewportW,viewportH,-leftStrip,viewportH*.5-anchorY+offset,canvasW,viewportH);
   }
+  let resizePending=false;
   function fit() {
+    if(lecture.frozen){resizePending=true;return;}
     if(stageScale<=0 || lost)return;
     const h=driveArea.clientHeight;
     // Rendering density changes with the display. Logical camera and dial coordinates stay fixed.
@@ -252,14 +308,15 @@ function boot() {
     turn.interrupt(true);
     story.interrupt(true);drawStory(story.sample());simPaint=0;
     padIndex=null;showCommand();
-    suspensionEvent.reset();shot.reset(performance.now()/1000);
+    suspensionEvent.reset();shot.reset(lecture.time()/1000);
     input.clear();clock.remainder=0;prevTime=null;nextPaint=0;lastPaint=-Infinity;
     sample(previous,vehicle);orbit.release();redraw=true;
   }
   window.addEventListener('resize',fit);
-  window.addEventListener('blur',()=>{blurred=true;clear();});
-  window.addEventListener('focus',()=>{blurred=false;clear();});
-  document.addEventListener('visibilitychange',clear);
+  function clearUnlessFrozen(){if(!lecture.frozen)clear();}
+  window.addEventListener('blur',()=>{blurred=true;clearUnlessFrozen();});
+  window.addEventListener('focus',()=>{blurred=false;clearUnlessFrozen();});
+  document.addEventListener('visibilitychange',clearUnlessFrozen);
   const lostSurfaces=new Set();
   for(const target of [canvas,motorCanvas]){
     target.addEventListener('webglcontextlost',e=>{
@@ -277,7 +334,7 @@ function boot() {
   window.FourWheelLab=Object.freeze({
     submitInput(data){
       if(!canDrive())return false;
-      const now=performance.now(), valid=input.submit(data,now);
+      const now=lecture.time(), valid=input.submit(data,now);
       if(valid && Math.max(input.frame.throttle,input.frame.brake,Math.abs(input.frame.steer))>.06)cruise.activity(now);
       return valid;
     },
@@ -290,9 +347,25 @@ function boot() {
   let firstStandstill=true,lastPaint=-Infinity,lastHUD=-Infinity,nextPaint=0;
   const screen=document.getElementById('screensaver');
   let lastGlass=false,simPaint=0;
-  function frame(time) {
+  function frame(rawTime) {
     requestAnimationFrame(frame);
     if(lost||document.hidden||stageScale<=0){haptics.stop();return;}
+    const device=canPoll()?readPad():null;
+    if(device?.freeze){
+      if(!lecture.frozen){
+        haptics.stop();
+        packChart.freeze(true);
+        lecture.pause(rawTime);
+        return;
+      }
+      lecture.resume(rawTime);
+      packChart.freeze(false);
+      if(cruise.active&&device.active)readPad.waitForRelease();
+      if(resizePending){resizePending=false;fit();}
+      return;
+    }
+    if(lecture.frozen)return;
+    const time=lecture.time(rawTime);
     if((window.devicePixelRatio||1)!==displayDpr)fit();
     if(inspecting)padPanel.show(time);
     const live=canDrive();
@@ -302,7 +375,6 @@ function boot() {
     const dt=prevTime===null ? 0 : Math.min(.125,Math.max(0,(time-prevTime)/1000));
     prevTime=time;
     const {azimuth,elevation,distance}=orbit.advance(dt);
-    const device=live?readPad():null;
     const external=input.frame && time<=input.deadline;
     // A neutral stick never overrides the automatic planner. Preserve the
     // existing external interface and keyboard priority when devices coexist.
@@ -314,7 +386,16 @@ function boot() {
         if(device.toggleDetails)togglePanel(card,'details-hidden');
         cruise.displayActivity(time);
       }
-      if(device?.glassPage){
+      if(device?.demo){
+        controls.clear();input.release();
+        if(device.active)readPad.waitForRelease();
+        pad=null;
+        requestDemo(device.demo,time);
+      }else if(device?.glassPage){
+        if(onDemand()){
+          cancelRequests();
+          cruise.presenting(false,time);
+        }
         // An already held accelerator must neither drive behind the glass
         // nor count as a fresh takeover on the next animation frame.
         cruise.togglePage(device.glassPage,time);
@@ -333,27 +414,29 @@ function boot() {
       }
       cruise.update(time,controls.held||!!pad);
     }
-    const observeSuspension=cruise.active&&live&&!reduce.matches;
-    if(reduce.matches)shot.reset(time/1000);
+    const observeSuspension=cruise.active&&live&&(!reduce.matches||onDemand());
+    if(reduce.matches&&!onDemand())shot.reset(time/1000);
     const glass=!screen.hidden;
     haptics.update(live&&!cruise.active&&!glass&&!reduce.matches?pad:null,time);
     if(glass&&story.active)story.interrupt(true);
     if(glass&&turn.active)turn.interrupt(true);
     const canExplain=observeSuspension&&!glass;
+    const target=planner.requested;
+    const eligible=kind=>target?target===kind:!planner.presenting&&!queued;
     function integrate(last){
       if(last)sample(previous,vehicle);
       const recovering=!!planner.escape;
       const command=cruise.active ? planner.command(vehicle,STEP) : input.read(vehicle.u,STEP,time,pad);
       if(cruise.active&&recovering!==!!planner.escape){
         suspensionEvent.reset();
-        if(planner.escape||reduce.matches)lookahead.reset();
+        if(planner.escape||!observeSuspension)lookahead.reset();
         else lookahead.start(vehicle,planner);
       }
       if(last)showCommand(command);
-      if(cruise.active)encounters.prepare(vehicle,!planner.escape&&canExplain&&story.ready);
-      traction.step(vehicle,command,story.active||!!encounters.pending);
-      vehicle.step(command,reduce.matches?null:redistribution.report);
-      if(!reduce.matches){
+      if(cruise.active)encounters.prepare(vehicle,!planner.escape&&canExplain&&story.ready&&eligible('sand'),target==='sand');
+      traction.step(vehicle,command,onDemand()||story.active||!!encounters.pending);
+      vehicle.step(command,reduce.matches&&!onDemand()?null:redistribution.report);
+      if(!reduce.matches||onDemand()){
         steeringCue.step(STEP);
         redistribution.step(vehicle,command,STEP);
       }
@@ -365,25 +448,36 @@ function boot() {
         const event=suspensionEvent.update(vehicle,command,STEP);
         const early=lookahead.step(vehicle,planner,event,STEP);
         const turning=turn.active;
-        const preferTurn=preferTurnShot(turns,suspensions,sandStories);
-        const canTurn=canExplain&&story.ready&&!traction.active&&!encounters.pending&&
+        const preferTurn=target==='turn'||preferTurnShot(turns,suspensions,sandStories);
+        const canTurn=canExplain&&story.ready&&(turning||eligible('turn'))&&
+          (target==='turn'||turning||!traction.active)&&!encounters.pending&&
           shot.status(time/1000).phase==='ready'&&orbit.target.distance>7.5;
         turn.step(vehicle,planner,canTurn,preferTurn);
         if(!turning&&turn.active)turns++;
-        if(turning&&!turn.active)shot.afterTurn(time/1000);
+        if(turning&&!turn.active){
+          shot.afterTurn(time/1000);
+          // A rock or loss of grip invalidated the comparison before its
+          // normal fade. Seek another dry bend unless a newer choice exists.
+          if(planner.presenting&&!queued)queued='turn';
+        }
         if(turn.active)return;
         // Start from a measured transfer. The existing forecast only vetoes
         // short-lived or ambiguous transfers, never launches one in advance.
         const transfer=redistribution.transfer;
-        if(canExplain&&story.ready&&transfer&&shot.status(time/1000).phase!=='focus'&&
+        if(canExplain&&eligible('sand')&&story.ready&&transfer&&shot.status(time/1000).phase!=='focus'&&
            encounters.tryStory(vehicle.wheels,story,transfer,lookahead,vehicle.tick))sandStories++;
         if(story.active||planner.escape)return;
+        if(shot.status(time/1000).phase!=='focus'){
+          if(!eligible('suspension'))return;
+          // The live front-to-rear grade must also be visible on the gauge.
+          if(target==='suspension'&&Math.abs(vehicle.p)<.035)return;
+        }
         // Let a confirmed upcoming dry bend keep its slot instead of
         // letting the suspension lead-in claim the same manoeuvre.
         if(canTurn&&preferTurn&&(early||event.entered)&&lookahead.turnAhead())return;
         // Do not start a second comparison on top of the first one.
-        if(orbit.target.distance>4.05&&(!(traction.active||encounters.pending)||shot.status(time/1000).phase==='focus')&&
-           shot.observe(event,time/1000,early,STEP)){
+        if(orbit.target.distance>4.05&&(target==='suspension'||!(traction.active||encounters.pending)||shot.status(time/1000).phase==='focus')&&
+           shot.observe(event,time/1000,early&&target!=='suspension',STEP)){
           suspensions++;
           reference.start(vehicle);
         }
@@ -404,10 +498,11 @@ function boot() {
         left-=chunk;
       }while(left>1e-9);
     }
+    if(live)updateRequests(time);
     const narration=story.sample();
     sample(rendered,vehicle,previous,alpha);
     rendered.steeringCue=steeringCue.sample((1-alpha)*STEP);
-    rendered.driveCue=story.active?narration.cue:redistribution.sample((1-alpha)*STEP);
+    rendered.driveCue=story.active?narration.cue:onDemand()?null:redistribution.sample((1-alpha)*STEP);
     if(story.active)rendered.steeringCue={arrival:0};
     const changed=glass!==lastGlass;
     lastGlass=glass;
@@ -465,9 +560,9 @@ function boot() {
     lift=.084*narration.zoom+.037*turn.focus;
     const storyZoom=Math.min(.72*headroom,Math.max(0,distance/6.2-1));
     camera.zoom=1+headroom*(SHOT.zoom-1)*focus+storyZoom*narration.zoom+(distance/turn.distance-1)*turn.focus;
-    drawRing(observeSuspension,turn.active?turn.ring:shotState);
+    drawRing(observeSuspension&&!planner.requested,turn.active?turn.ring:shotState);
     if(!rendered.suspensionFocus)reference.reset();
-    const paths=rendered.suspensionFocus||story.active||encounters.pending?null:
+    const paths=rendered.suspensionFocus||story.active||encounters.pending||(onDemand()&&!turn.active)?null:
       turn.active?turn.sample(rendered,alpha):traction.sample(rendered,alpha);
     const titleOpacity=paths?.turn?Math.min(paths.weight,turn.focus):0;
     if(turnTitle.hidden===(titleOpacity>.005))turnTitle.hidden=titleOpacity<=.005;

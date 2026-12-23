@@ -30,6 +30,8 @@ export function createSuspensionShot(){
       }else if(!event.active||event.entered)endedAt=Math.min(endedAt,now);
     },
     interrupt:release,
+    // An explicit request may skip a cooldown, never the active lens return.
+    skipCooldown(){if(phase==='cooldown')phase='ready';},
     afterTurn(now){
       if(phase==='ready'){phase='cooldown';readyAt=now+SHOT.cooldown;}
     },

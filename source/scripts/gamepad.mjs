@@ -19,7 +19,7 @@ try {
       pad.connected=connected;
       pad.mapping=mapping;
       if(mapping==='standard')pad.axes=[lx,ly,rx,ry];
-      pad.buttons[0].pressed=button;
+      pad.buttons[10].pressed=button;
       for(let i=0;i<frames;i++) {
         t+=ms;
         const callbacks=queue;
@@ -242,8 +242,8 @@ try {
     const events=await log();
     assert.equal(events.length,1);
     assert.equal(events[0].type,'dual-rumble');
-    assert.ok(events[0].duration>80&&events[0].duration<=250);
-    assert.equal(events[0].strongMagnitude,.5);
+    assert.ok(events[0].duration===120);
+    assert.equal(events[0].strongMagnitude,.35);
   };
   await connect();
   await advance({frames:196});
@@ -258,11 +258,11 @@ try {
   await connect();
   await advance({frames:160,ly:-1,ms:50});
   const effects=await log();
-  assert.ok(effects.length>40);
+  assert.ok(effects.length===32);
   for(const [i,e] of effects.entries()){
     assert.equal(e.strongMagnitude,e.weakMagnitude);
-    assert.equal(e.strongMagnitude,.5);
-    if(i)assert.ok(e.at-effects[i-1].at>=80&&e.at-effects[i-1].at<effects[i-1].duration);
+    assert.equal(e.strongMagnitude,.35);
+    if(i)assert.ok(e.at-effects[i-1].at===250);
   }
   // Neutral immediately cancels at speed, including with a held steering axis.
   await advance({rx:1,ms:10});
@@ -271,13 +271,13 @@ try {
   const stopped=(await log()).length;
   await advance({lx:-1,rx:-1,ry:1,ly:.08,ms:100,frames:3});
   assert.equal((await log()).length,stopped);
-  // Both motor requests are half of calibrated travel in either direction.
+  // Both motors receive the same fixed strength at every travel.
   for(const [ly,level] of [[-.325,.25],[-.55,.5],[-.775,.75],[1,1],[.55,.5],[.325,.25]]){
     const state=await advance({ms:40,ly,rx:1});
     assert.equal(Math.max(...state.levels.slice(0,2)),level);
     const last=(await log()).at(-1);
     assert.equal(last.type,'dual-rumble');
-    assert.ok(Math.abs(last.strongMagnitude-level*.5)<1e-9);
+    assert.ok(Math.abs(last.strongMagnitude-.35)<1e-9);
     assert.equal(last.strongMagnitude,last.weakMagnitude);
   }
   await connect();
@@ -287,9 +287,9 @@ try {
   const held=await advance({ly:.55,ms:100,frames:3});
   assert.equal(held.action,'brake');
   assert.equal(Number(await page.locator('#speed').textContent()),0);
-  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.25)<1e-9);
+  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.35)<1e-9);
   assert.equal((await advance({ly:.55,ms:100,frames:8})).action,'reverse');
-  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.25)<1e-9);
+  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.35)<1e-9);
   await advance({ms:10});
   assert.equal((await log()).at(-1).type,'reset');
   for(const stop of ['disconnect','keyboard','bridge','blur','panel','pause']){
@@ -354,7 +354,7 @@ try {
   // Buttons work together with manual control, without changing force or steering.
   await hold(8);await hold(9);
   assert.deepEqual((await advance(drive)).levels,[.5,0,.5,0]);
-  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.25)<1e-9);
+  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.35)<1e-9);
   await hold(8,false);await hold(9,false);await advance();await settle();
   assert.deepEqual(await view(),original);
   await page.emulateMedia({reducedMotion:'reduce'});
@@ -368,5 +368,5 @@ try {
   assert.equal(await glass.evaluate(el=>el.getAnimations({subtree:true}).length),0);
   assert.deepEqual(await log(),[]);
   assert.deepEqual(errors,[]);
-  console.log('Gamepad simulation passed: L/R pages, held sticks, timer, takeover, dual-stick XInput, raw calibration, drift, disconnect, reverse, keyboard, bridge priority, independent SELECT/START, half-gain rumble, reduced motion.');
+  console.log('Gamepad simulation passed: L/R pages, held sticks, timer, takeover, dual-stick XInput, raw calibration, drift, disconnect, reverse, keyboard, bridge priority, independent SELECT/START, pulsed rumble, reduced motion.');
 } finally { await browser.close(); }
