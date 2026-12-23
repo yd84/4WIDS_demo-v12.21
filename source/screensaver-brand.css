@@ -90,7 +90,7 @@
   font-weight:600;
   padding:.06em .68em;
   border:1.5px solid currentColor;
-  border-radius:.83em .32em .32em .32em;
+  border-radius:1em;
 }
 @media(prefers-reduced-motion:no-preference){
   #screensaver[data-quick]:not([hidden]),

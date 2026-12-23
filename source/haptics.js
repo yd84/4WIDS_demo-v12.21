@@ -1,6 +1,10 @@
 // The actuator ends each pulse. Only the silent interval changes with travel.
 const DURATION_MS=120, LEVEL=.35;
-const quietMs=travel=>680-580*Math.min(1,travel);
+function quietMs(travel){
+  // Smoothstep on calibrated travel keeps the rhythm steady near both ends.
+  const u=Math.min(1,Math.max(0,travel));
+  return 680-580*u*u*(3-2*u);
+}
 
 function actuator(pad){
   try{

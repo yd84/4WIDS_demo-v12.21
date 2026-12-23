@@ -37,8 +37,8 @@ test('calibrated left Y controls the silent gap, not strength, in either directi
   assert.equal(log.at(-1),null);
 });
 
-test('120 ms pulses have 680 to 100 ms silence, with the same timing at either sign',()=>{
-  for(const [travel,gap] of [[.00001,679.9942],[.25,535],[.5,390],[.75,245],[1,100]]){
+test('120 ms pulses use the same S-shaped silent gap in both directions',()=>{
+  for(const [travel,gap] of [[.00001,680],[.1,663.76],[.25,589.375],[.5,390],[.75,190.625],[.9,116.24],[1,100],[1.05,100]]){
     for(const dir of [1,-1]){
       const events=[],h=createHaptics();
       const pad={index:3,vibrationActuator:{playEffect:(effect,p)=>events.push(p)}};
@@ -91,7 +91,9 @@ test('changing travel refreshes early, neutral stops immediately even when steer
   h.update(input(pad,.25),0);
   h.update(input(pad,.75),35);
   assert.deepEqual(log,[[.35,120]]);
-  h.update(input(pad,.75),365);
+  h.update(input(pad,.75),310.62);
+  assert.equal(log.length,1);
+  h.update(input(pad,.75),310.625);
   assert.deepEqual(log.map(e=>e[0]),[.35,.35]);
   h.update({...input(pad,0),steer:1},366);
   assert.deepEqual(log.at(-1),[0,0]);

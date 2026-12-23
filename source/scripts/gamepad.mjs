@@ -179,62 +179,63 @@ try {
     return state;
   };
   await connect();
-  await hold(4);
+  await hold(8);
   assert.equal((await advance()).mode,'ready');
   await expectPage('info');
+  assert.equal(await page.locator('#system-info footer kbd').innerText(),'SELECT');
   assert.equal(await page.locator('#info-content').innerText(),'');
   assert.equal(await page.locator('#info-title').innerText(),'四轮独立驱动系统说明');
   assert.deepEqual(await glass.boundingBox(),{x:0,y:0,width:960,height:600});
   await advance({frames:40});
   await expectPage('info');
-  await hold(4,false);await advance();await clickPad(4);
+  await hold(8,false);await advance();await clickPad(8);
   await expectPage(null);
-  // Manual R must work before the idle countdown, even during acceleration.
+  // Manual START must work before the idle countdown, even during acceleration.
   await advance({ly:-1,frames:3});
-  await hold(5);
+  await hold(9);
   assert.equal((await advance({ly:-1})).mode,'auto');
   await expectPage('saver');
   assert.equal((await log()).at(-1).type,'reset');
   await advance({ly:-1,frames:16});
   await expectPage('saver');
-  await hold(5,false);await advance();
+  await hold(9,false);await advance();
   await expectPage('saver');
   const resume=await advance(drive);
   assert.equal(resume.mode,'quiet');
   assert.deepEqual(resume.levels,[.5,0,.5,0]);
   await expectPage(null);
   await advance();
-  await clickPad(5);
+  await clickPad(9);
   await expectPage('saver');
-  await clickPad(4);
+  await clickPad(8);
   await expectPage('info');
   assert.equal((await advance({ms:delay+5000})).mode,'auto');
   await expectPage('info');
-  await clickPad(5);
+  await clickPad(9);
   await expectPage('saver');
-  await hold(5);
+  await hold(9);
   assert.equal((await advance()).mode,'auto');
   await expectPage(null);
-  await hold(5,false);
+  await hold(9,false);
   await advance({ms:delay-1});
   await expectPage(null);
   await advance({ms:1});
   await expectPage('saver');
   assert.equal(await glass.getAttribute('data-quick'),null);
-  await clickPad(4);
+  await clickPad(8);
   await expectPage('info');
   await page.keyboard.down('ArrowUp');
   assert.deepEqual((await advance()).levels,[1,0,0,0]);
   await expectPage(null);
   await page.keyboard.up('ArrowUp');
-  await clickPad(4);
+  await clickPad(8);
   await advance({ms:11000});await advance({ms:delay+1});
   await expectPage('info');
-  await clickPad(8);
+  await clickPad(4);
   await expectPage(null);
   assert.ok(await page.locator('#stage').evaluate(el=>el.classList.contains('dashboard-hidden')));
-  await clickPad(5);await advance({button:true});await expectPage(null);
-  await clickPad(4);await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+  await clickPad(9);await advance({button:true});await expectPage(null);
+  await clickPad(8);await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
   await expectPage(null);
   const firstPulse=async()=>{
     await connect();
@@ -313,7 +314,7 @@ try {
   }));
   const settle=()=>page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a instanceof CSSTransition).map(a=>a.finished.catch(()=>{}))).then(()=>true));
   const original=await view();
-  for(const [button,index,sign] of [[9,1,1],[8,0,-1]]){
+  for(const [button,index,sign] of [[5,1,1],[4,0,-1]]){
     await hold(button);
     const mode=await page.evaluate(()=>{
       const current=window.advance({frames:1,ms:16});
@@ -323,6 +324,7 @@ try {
       return current.mode;
     });
     assert.equal(mode,'ready');
+    await expectPage(null);
     const mid=await view();
     assert.ok(mid[index].opacity>0&&mid[index].opacity<1);
     assert.ok(sign*(mid[index].x-original[index].x)>0);
@@ -345,28 +347,28 @@ try {
   // Both toggles work during automatic driving and wake the display without driving.
   assert.equal((await advance({frames:102})).mode,'auto');
   assert.ok((await advance({ms:delay})).frost);
-  await hold(8);await hold(9);
+  await hold(4);await hold(5);
   const shown=await advance();
   assert.equal(shown.mode,'auto');assert.ok(!shown.frost);
-  await hold(8,false);await hold(9,false);await advance();await settle();
+  await hold(4,false);await hold(5,false);await advance();await settle();
   assert.ok((await view()).slice(0,2).every(el=>!el.visible));
   assert.deepEqual(await log(),[]);
   // Buttons work together with manual control, without changing force or steering.
-  await hold(8);await hold(9);
+  await hold(4);await hold(5);
   assert.deepEqual((await advance(drive)).levels,[.5,0,.5,0]);
   assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.35)<1e-9);
-  await hold(8,false);await hold(9,false);await advance();await settle();
+  await hold(4,false);await hold(5,false);await advance();await settle();
   assert.deepEqual(await view(),original);
   await page.emulateMedia({reducedMotion:'reduce'});
   await connect();
-  await hold(8);await hold(9);
+  await hold(4);await hold(5);
   await advance({ly:-1,frames:50});
   assert.ok((await view()).slice(0,2).every(el=>!el.visible));
-  await clickPad(4);await expectPage('info');
+  await clickPad(8);await expectPage('info');
   assert.equal(await glass.evaluate(el=>el.getAnimations({subtree:true}).length),0);
-  await clickPad(5);await expectPage('saver');
+  await clickPad(9);await expectPage('saver');
   assert.equal(await glass.evaluate(el=>el.getAnimations({subtree:true}).length),0);
   assert.deepEqual(await log(),[]);
   assert.deepEqual(errors,[]);
-  console.log('Gamepad simulation passed: L/R pages, held sticks, timer, takeover, dual-stick XInput, raw calibration, drift, disconnect, reverse, keyboard, bridge priority, independent SELECT/START, pulsed rumble, reduced motion.');
+  console.log('Gamepad simulation passed: SELECT/START pages, held sticks, timer, takeover, dual-stick XInput, raw calibration, drift, disconnect, reverse, keyboard, bridge priority, independent L/R, pulsed rumble, reduced motion.');
 } finally { await browser.close(); }

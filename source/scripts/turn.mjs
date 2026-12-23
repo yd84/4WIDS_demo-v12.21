@@ -77,7 +77,7 @@ try{
         window.advance(17);
         const q=s=>document.querySelector(s);
         return [q('#hint').dataset.mode,q('#screensaver').dataset.page,q('#screensaver').hidden,q('#turn-title').hidden];
-      },take==='saver'?5:4);
+      },take==='saver'?9:8);
       assert.deepEqual(state,['auto',take,false,true]);
       continue;
     }

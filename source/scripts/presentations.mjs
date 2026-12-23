@@ -81,7 +81,7 @@ try{
   await freeze('manual');
   assert.equal((await page.evaluate(()=>window.pulses.at(-1)))[1],0);
   await init();
-  for(const [y,interval] of [[-.55,510],[1,220],[-.325,655]]){
+  for(const [y,interval] of [[-.55,510],[1,220],[-.325,709.375],[.775,310.625]]){
     await step(-1,20,y);
     const n=await page.evaluate(()=>window.pulses.length);
     await step(-1,interval-1,y);
@@ -120,7 +120,8 @@ try{
   assert.ok(finished.auto&&!finished.route&&!finished.shot);
   await take();
   await init();
-  await tap(5);
+  await tap(9);
+  assert.ok((await step()).glass);
   assert.ok((await tap(1)).route);
   await waitFor('limit');
   await take();
@@ -128,7 +129,8 @@ try{
   await tap(2);
   await take();
   await init();
-  await tap(4);assert.ok((await tap(2)).route);
+  await tap(8);assert.ok(await page.locator('#system-info').isVisible());
+  assert.ok((await tap(2)).route);
   await waitFor('turn');
   await take();
   await init();

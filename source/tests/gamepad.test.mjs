@@ -51,25 +51,26 @@ test('SN30 Pro face legends map by physical position, once per press, without wa
   }
 });
 
-test('L and R select glass pages only on a new press, independently of the triggers and panel buttons',()=>{
+test('SELECT and START select glass pages only on a new press, independently of the triggers and panel buttons',()=>{
   const p=make(),read=createGamepadReader({getGamepads:()=>[p]});
-  p.buttons[4].pressed=true;
+  p.buttons[8].pressed=true;
   const first=read();
   assert.equal(first.glassPage,'info');
+  assert.ok(!first.toggleDashboard&&!first.toggleDetails);
   assert.equal(first.active,false);
   for(let i=0;i<50;i++)assert.equal(read().glassPage,null);
-  p.buttons[5].value=1;
+  p.buttons[9].value=1;
   assert.equal(read().glassPage,'saver');
   read.waitForRelease();
   assert.equal(read().glassPage,null);
-  p.buttons[4].pressed=false;
-  p.buttons[5].value=0;
+  p.buttons[8].pressed=false;
+  p.buttons[9].value=0;
   assert.equal(read().glassPage,null);
   p.buttons[6].value=p.buttons[7].value=1;
   const triggers=read();
   assert.equal(triggers.active,true);
   assert.equal(triggers.glassPage,null);
-  p.buttons[5].pressed=true;
+  p.buttons[9].pressed=true;
   assert.equal(read().glassPage,'saver');
   p.mapping='';
   assert.equal(read().unmapped,true);
@@ -151,29 +152,30 @@ test('absent API, denied access, missing axes and ambiguous bindings never issue
 });
 
 
-test('SELECT and START fire independently once per press and preserve simultaneous stick input',()=>{
+test('L and R fire independently once per press and preserve simultaneous stick input',()=>{
   const p=make();
   const read=createGamepadReader({getGamepads:()=>[p]});
   function expect(left,right){
     const s=read();
     assert.equal(s.toggleDashboard,left);
     assert.equal(s.toggleDetails,right);
+    assert.equal(s.glassPage,null);
     return s;
   }
-  p.buttons[9].pressed=true;
+  p.buttons[5].pressed=true;
   assert.equal(expect(false,true).active,false);
   for(let frame=0;frame<60;frame++)expect(false,false);
-  p.buttons[8].value=1;
+  p.buttons[4].value=1;
   assert.equal(expect(true,false).active,false);
-  p.buttons[9].pressed=false;
+  p.buttons[5].pressed=false;
   expect(false,false);
   p.axes[1]=-.55;p.axes[2]=.55;
-  p.buttons[9].pressed=true;
+  p.buttons[5].pressed=true;
   const s=expect(false,true);
   near(s.steer,-.5);near(s.up,.5);assert.ok(s.active);
-  p.buttons[9].pressed=false;p.buttons[8].value=0;
+  p.buttons[5].pressed=false;p.buttons[4].value=0;
   expect(false,false);
-  p.buttons[9].pressed=true;p.buttons[8].value=1;
+  p.buttons[5].pressed=true;p.buttons[4].value=1;
   expect(true,true);
   expect(false,false);
 });
@@ -181,13 +183,13 @@ test('SELECT and START fire independently once per press and preserve simultaneo
 test('panel keys do not repeat after calibration or switching between connected slots',()=>{
   const a=make(),b=make(1);
   const read=createGamepadReader({getGamepads:()=>[a,b]});
-  a.buttons[8].pressed=true;
+  a.buttons[4].pressed=true;
   read.waitForRelease();
   assert.equal(read().toggleDashboard,false);
-  b.buttons[9].pressed=true;
-  const start=read();
-  assert.equal(start.index,1);
-  assert.equal(start.toggleDetails,true);
+  b.buttons[5].pressed=true;
+  const right=read();
+  assert.equal(right.index,1);
+  assert.equal(right.toggleDetails,true);
   a.axes[1]=-1;
   assert.equal(read().toggleDashboard,false);
   a.axes[1]=0;
@@ -196,6 +198,6 @@ test('panel keys do not repeat after calibration or switching between connected 
   b.connected=true;
   assert.equal(read().toggleDetails,true);
   read.disconnect(1);
-  b.buttons[9].pressed=false;
+  b.buttons[5].pressed=false;
   assert.equal(read().toggleDetails,false);
 });

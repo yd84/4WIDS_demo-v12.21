@@ -115,9 +115,9 @@ export function createGamepadReader(browser){
       if(!state){unmapped=true;continue;}
       // Do not let an idle controller in slot 0 mask an active second pad.
       // Select one complete command. No cross-device mixing.
-      state.toggleDashboard=!blocked&&!!(taps&(1<<SELECT));
-      state.toggleDetails=!blocked&&!!(taps&(1<<START));
-      state.glassPage=taps&(1<<R)?'saver':taps&(1<<L)?'info':null;
+      state.toggleDashboard=!blocked&&!!(taps&(1<<L));
+      state.toggleDetails=!blocked&&!!(taps&(1<<R));
+      state.glassPage=taps&(1<<START)?'saver':taps&(1<<SELECT)?'info':null;
       state.freeze=!!(taps&(1<<B));
       state.demo=taps&(1<<Y)?'turn':taps&(1<<X)?'suspension':taps&(1<<A)?'sand':null;
       const score=(state.freeze?8:state.up||state.down||state.steer?6:state.active?4:taps?2:0)+Number(p.index===current);
