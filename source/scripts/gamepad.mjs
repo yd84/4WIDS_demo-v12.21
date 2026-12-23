@@ -165,13 +165,12 @@ try {
   const log=()=>page.evaluate(()=>window.rumble);
   const firstPulse=async()=>{
     await connect();
-    await page.evaluate(()=>{
-      for(let i=0;i<35&&!window.rumble.length;i++)window.advance({ly:-1,ms:50});
-    });
+    await advance({ly:-1,ms:10});
     const events=await log();
     assert.equal(events.length,1);
     assert.equal(events[0].type,'dual-rumble');
     assert.ok(events[0].duration>80&&events[0].duration<=250);
+    assert.equal(events[0].strongMagnitude,1);
   };
   await connect();
   await advance({frames:196});
@@ -186,26 +185,39 @@ try {
   await connect();
   await advance({frames:160,ly:-1,ms:50});
   const effects=await log();
-  assert.ok(effects.length>40&&effects.some(e=>e.strongMagnitude>.38));
+  assert.ok(effects.length>40);
   for(const [i,e] of effects.entries()){
     assert.equal(e.strongMagnitude,e.weakMagnitude);
-    assert.ok(e.strongMagnitude>0&&e.strongMagnitude<=1);
+    assert.equal(e.strongMagnitude,1);
     if(i)assert.ok(e.at-effects[i-1].at>=80&&e.at-effects[i-1].at<effects[i-1].duration);
   }
-  // Compare sampled vibration with the actual HUD, including coasting and braking.
-  for(const ly of [0,0,0,.55,.55,.55]){
-    await advance({ms:100,ly});
-    const kmh=Number(await page.locator('#speed').textContent());
+  // Neutral immediately cancels at speed, including with a held steering axis.
+  await advance({rx:1,ms:10});
+  assert.ok(Number(await page.locator('#speed').textContent())>0);
+  assert.equal((await log()).at(-1).type,'reset');
+  const stopped=(await log()).length;
+  await advance({lx:-1,rx:-1,ry:1,ly:.08,ms:100,frames:3});
+  assert.equal((await log()).length,stopped);
+  // Calibrated travel and both motor requests agree for either sign.
+  for(const [ly,level] of [[-.325,.25],[-.55,.5],[-.775,.75],[1,1],[.55,.5],[.325,.25]]){
+    const state=await advance({ms:40,ly,rx:1});
+    assert.equal(Math.max(...state.levels.slice(0,2)),level);
     const last=(await log()).at(-1);
     assert.equal(last.type,'dual-rumble');
-    assert.ok(Math.abs(last.strongMagnitude-Math.min(1,kmh/20))<.009);
+    assert.ok(Math.abs(last.strongMagnitude-level)<1e-9);
+    assert.equal(last.strongMagnitude,last.weakMagnitude);
   }
   await connect();
   await advance({rx:-1,frames:5});
   assert.deepEqual(await log(),[]);
-  await advance({ly:1,ms:100,frames:11});
-  assert.ok((await log()).some(e=>e.type==='dual-rumble'));
-  await advance({ms:100,frames:96});
+  // The reverse dwell provides a reproducible nonzero input at zero speed.
+  const held=await advance({ly:.55,ms:100,frames:3});
+  assert.equal(held.action,'brake');
+  assert.equal(Number(await page.locator('#speed').textContent()),0);
+  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.5)<1e-9);
+  assert.equal((await advance({ly:.55,ms:100,frames:8})).action,'reverse');
+  assert.ok(Math.abs((await log()).at(-1).strongMagnitude-.5)<1e-9);
+  await advance({ms:10});
   assert.equal((await log()).at(-1).type,'reset');
   for(const stop of ['disconnect','keyboard','bridge','blur','panel','pause']){
     await firstPulse();
@@ -225,5 +237,5 @@ try {
   await advance({ly:-1,frames:50});
   assert.deepEqual(await log(),[]);
   assert.deepEqual(errors,[]);
-  console.log('Gamepad simulation passed: dual-stick XInput, inactive axes, legacy buttons, raw calibration, reload/reset, drift, takeover, disconnect, reverse, keyboard, bridge priority, proportional speed, coasting and cancellation.');
+  console.log('Gamepad simulation passed: dual-stick XInput, inactive axes, legacy buttons, raw calibration, reload/reset, drift, takeover, disconnect, reverse, keyboard, bridge priority, proportional left-stick rumble at rest and in motion, immediate neutral cancellation.');
 } finally { await browser.close(); }

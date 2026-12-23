@@ -1,18 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Vehicle,DT,GOVERNED_SPEED} from '../physics.js';
+import {Vehicle,DT} from '../physics.js';
 import {createSandField} from '../sand-field.js';
-import {createHaptics,speedLevel} from '../haptics.js';
+import {createHaptics} from '../haptics.js';
+import {decodePad} from '../gamepad.js';
 
-test('level follows road speed in either direction, silent at rest and capped at the governor',()=>{
-  for(const kmh of [-20,-10,-5,0,5,10,15,20]){
-    assert.ok(Math.abs(speedLevel(kmh/3.6)-Math.abs(kmh)/20)<1e-12);
+function input(hardware,up=1,down=0){
+  return {hardware,up,down,steer:0};
+}
+
+test('calibrated longitudinal input gives equal linear rumble in both directions',()=>{
+  const h=createHaptics(),log=[];
+  const pad={index:1,id:'pad',mapping:'standard',axes:[1,0,-1,1],buttons:[],
+    vibrationActuator:{playEffect:(_,params)=>log.push(params),reset:()=>log.push(null)}};
+  let now=0;
+  function push(y,profile){
+    pad.axes[1]=y;
+    const state=decodePad(pad,profile);
+    h.update({...state,hardware:pad},now+=100);
   }
-  for(const invalid of [0,.001,NaN,Infinity,undefined])assert.equal(speedLevel(invalid),0);
-  assert.equal(speedLevel(1.5*GOVERNED_SPEED),1);
+  for(const y of [-.1,0,.08,.1])push(y);
+  assert.deepEqual(log,[]);
+  for(const sign of [-1,1]){
+    for(const fraction of [.25,.5,.75,1]){
+      push(sign*(.1+.9*fraction));
+      assert.ok(Math.abs(log.at(-1).strongMagnitude-fraction)<1e-12);
+      assert.equal(log.at(-1).strongMagnitude,log.at(-1).weakMagnitude);
+    }
+  }
+  const profile={drive:{axis:1,sign:1,zero:.07},steer:{axis:2,sign:-1,zero:0}};
+  for(const sign of [-1,1]){
+    push(.07+sign*(1-sign*.07)*.55,profile);
+    assert.ok(Math.abs(log.at(-1).weakMagnitude-.5)<1e-12);
+  }
+  push(.07,profile);
+  assert.equal(log.at(-1),null);
 });
 
-test('real driving across rock and sand uses only car speed at 30, 60 and 120 Hz',()=>{
+test('constant travel stays constant while speed and terrain change at 30, 60 and 120 Hz',()=>{
   for(const rate of [30,60,120]){
     const car=new Vehicle({grip:createSandField().grip}),ref=car.fork();
     const h=createHaptics(),events=[];
@@ -26,14 +51,15 @@ test('real driving across rock and sand uses only car speed at 30, 60 and 120 Hz
       for(let tick=0;tick<1/(rate*DT);tick++){
         car.step(drive);ref.step(drive);
       }
-      h.update(pad,true,car.speed,now);
+      h.update(input(pad),now);
     }
     assert.deepEqual(car.wheels,ref.wheels);
     for(const key of ['X','Y','heading','packPower'])assert.equal(car[key],ref[key]);
+    assert.ok(events.some(e=>e.speed<.5)&&events.some(e=>e.speed>3));
     assert.ok(events.some(e=>e.sand>.4)&&events.some(e=>!e.sand));
     for(const [i,e] of events.entries()){
       assert.equal(e.effect,'dual-rumble');
-      assert.equal(e.strongMagnitude,speedLevel(e.speed));
+      assert.equal(e.strongMagnitude,1);
       assert.equal(e.weakMagnitude,e.strongMagnitude);
       if(i){
         const gap=e.time-events[i-1].time;
@@ -43,39 +69,56 @@ test('real driving across rock and sand uses only car speed at 30, 60 and 120 Hz
   }
 });
 
-test('same driver keeps feedback while coasting. Stop immediately at rest or on disconnect',()=>{
+test('changing travel refreshes early, neutral stops immediately even when steering',()=>{
   const h=createHaptics(),log=[];
   const pad={index:4,id:'pad',hapticActuators:[{pulse:(m,d)=>log.push([m,d])}]};
-  h.update(pad,false,4,0);
-  assert.equal(log.length,0);
-  h.update(pad,true,4,1);
-  h.update(pad,false,3,101);
-  assert.deepEqual(log.map(e=>e[0]),[speedLevel(4),speedLevel(3)]);
-  h.update(pad,false,0,106);
+  h.update(input(pad,.25),0);
+  h.update(input(pad,.75),35);
+  assert.deepEqual(log.map(e=>e[0]),[.25,.75]);
+  h.update({...input(pad,0),steer:1},36);
   assert.deepEqual(log.at(-1),[0,0]);
-  h.update(pad,false,3,200);
+  h.update(input(pad,0),55);
   assert.equal(log.length,3);
-  h.update(pad,true,2,300);
+  h.update(input(pad,0,.4),56);
   h.disconnect(2);assert.equal(log.length,4);
   h.disconnect(4);assert.deepEqual(log.at(-1),[0,0]);
-  h.update(pad,true,2,400);
-  h.update({...pad,index:3},false,3,410);
+  h.update(input(pad),100);
+  h.update(null,101);
   assert.deepEqual(log.at(-1),[0,0]);
   assert.equal(log.length,7);
+});
+
+test('no actuator output for invalid travel and no delayed restart after release',async()=>{
+  let rejectOld;
+  const log=[],h=createHaptics();
+  const pad={index:1,vibrationActuator:{
+    playEffect(_,p){log.push(p.strongMagnitude);return new Promise((_,reject)=>{rejectOld=reject;});},
+    reset(){log.push(0);}
+  }};
+  h.update(input(pad,NaN),0);
+  h.update(input(pad,Infinity),1);
+  h.update(input(pad,.5),2);
+  h.update(null,3);
+  const rejectFirst=rejectOld;
+  h.update(input(pad,0,.25),4);
+  rejectFirst(Error('preempted'));
+  await Promise.resolve();
+  h.update(null,5);
+  assert.deepEqual(log,[.5,0,.25,0]);
 });
 
 test('unsupported and rejected effects stay nonfatal, retries back off and new devices still work',async()=>{
   for(const fail of [()=>{throw Error('denied');},()=>Promise.reject(Error('unavailable')),()=>false]){
     const h=createHaptics();
-    h.update({index:1},true,1,0);
-    h.update({index:2,get vibrationActuator(){throw Error('unsupported');}},true,1,0);
+    h.update(input({index:1}),0);
+    h.update(input({index:2,get vibrationActuator(){throw Error('unsupported');}}),0);
     let count=0;
     const pad={index:0,vibrationActuator:{playEffect(){count++;return fail();}}};
-    h.update(pad,true,1,0);
+    h.update(input(pad),0);
     await Promise.resolve();
-    h.update(pad,true,1,100);
+    h.update(input(pad),100);
     assert.equal(count,1);
-    h.update({index:2,vibrationActuator:{playEffect(){count++;}}},true,1,150);
+    h.update(input({index:2,vibrationActuator:{playEffect(){count++;}}}),150);
     assert.equal(count,2);
     h.stop();
   }

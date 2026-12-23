@@ -311,6 +311,7 @@ function boot() {
     const observeSuspension=cruise.active&&live&&!reduce.matches;
     if(reduce.matches)shot.reset(time/1000);
     const glass=!screen.hidden;
+    haptics.update(live&&!cruise.active&&!glass&&!reduce.matches?pad:null,time);
     if(glass&&story.active)story.interrupt(true);
     if(glass&&turn.active)turn.interrupt(true);
     const canExplain=observeSuspension&&!glass;
@@ -378,9 +379,6 @@ function boot() {
         left-=chunk;
       }while(left>1e-9);
     }
-    // Continue feedback through coasting, until another source takes over.
-    const manual=live&&!cruise.active&&!glass&&!reduce.matches&&!external&&!input.keys.size;
-    haptics.update(manual?device?.hardware:null,!!(pad?.up||pad?.down||pad?.steer),vehicle.speed,time);
     const narration=story.sample();
     sample(rendered,vehicle,previous,alpha);
     rendered.steeringCue=steeringCue.sample((1-alpha)*STEP);

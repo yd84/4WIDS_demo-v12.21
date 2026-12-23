@@ -1,12 +1,6 @@
-import {GOVERNED_SPEED} from './physics.js';
-
-// Refresh overlapping, finite effects so changing speed feels continuous
-// and a suspended tab cannot leave a motor running indefinitely.
-const REFRESH_MS=80,DURATION_MS=200;
-export function speedLevel(speed){
-  if(!Number.isFinite(speed)||Math.abs(speed)*3.6<.05)return 0; // HUD reads 0.0
-  return Math.min(1,Math.abs(speed)/GOVERNED_SPEED);
-}
+// Renew finite effects while held. Follow changes faster than the keep-alive,
+// and always let neutral cancel immediately, even between refreshes.
+const CHANGE_MS=32,REFRESH_MS=80,DURATION_MS=200;
 
 function actuator(pad){
   try{
@@ -18,7 +12,7 @@ function actuator(pad){
 }
 
 export function createHaptics(){
-  let motor=null,index=null,id='',generation=0,playing=false,next=0;
+  let motor=null,index=null,id='',generation=0,playing=false,next=0,previous=0,lastSent=-Infinity;
   function stop(){
     generation++;
     if(playing){
@@ -28,25 +22,28 @@ export function createHaptics(){
         Promise.resolve(result).catch(()=>{});
       }catch{} // The actuator may already have disconnected.
     }
-    motor=null;index=null;playing=false;next=0;
+    motor=null;index=null;playing=false;next=0;previous=0;lastSent=-Infinity;
   }
   function disconnect(i){if(index===i)stop();}
-  function update(pad,driving,speed,now){
-    const level=speedLevel(speed);
-    if(!pad||pad.connected===false||!level){
+  function update(input,now){
+    // Use the same calibrated left-stick travel as the drive indicators.
+    // Brake, reverse and forward share one magnitude, even at standstill.
+    const pad=input?.hardware;
+    const travel=input?Math.max(input.up,input.down):0;
+    const level=Number.isFinite(travel)?Math.min(1,travel):0;
+    if(!pad||pad.connected===false||level<=0){
       if(index!==null)stop();
       return;
     }
-    // Neutral sticks may prolong the current driver's feedback while the
-    // car rolls. They cannot start vibration or hand it to an idle pad.
     if(index!==pad.index||id!==pad.id){
       if(index!==null)stop();
-      if(!driving)return;
       motor=actuator(pad);
       index=pad.index;id=pad.id;
     }
-    if(!motor||now<next)return;
-    next=now+REFRESH_MS;
+    if(!motor||now<next||(level===previous&&now-lastSent<REFRESH_MS))return;
+    previous=level;
+    lastSent=now;
+    next=now+CHANGE_MS;
     const token=++generation;
     playing=true;
     function failed(){
